@@ -1,0 +1,6 @@
+{
+  "name": "SnoreWatch",
+  "description": "Real-time on-device snoring detector powered by YAMNet and TensorFlow Lite Audio Task Library with configurable alert thresholds, sound, vibration, status bar notifications, and screen-off wake monitoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
