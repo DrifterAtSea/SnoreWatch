@@ -3,11 +3,13 @@ package com.example.monitor
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class SnoreMonitorViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = MonitorSettingsRepository(application.applicationContext)
+    private val logRepository = SnoreLogRepository(application.applicationContext)
     private val notifier = SnoreAlertNotifier(application.applicationContext)
     private val clipPlayer = SnoreClipPlayer()
 
@@ -16,6 +18,10 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
 
     init {
         notifier.ensureChannelsCreated()
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedLog = logRepository.load()
+            SnoreMonitorStateHolder.hydrateFromDiskIfNeeded(savedLog)
+        }
         viewModelScope.launch {
             settingsRepository.configFlow.collect { savedConfig ->
                 SnoreMonitorStateHolder.updateConfig(savedConfig)
@@ -77,7 +83,15 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
 
     fun clearRecentDetections() {
         clipPlayer.stop()
+        val stateBeforeClear = uiState.value
+        val referencedPaths = buildList {
+            stateBeforeClear.recentDetections.mapNotNullTo(this) { it.audioFilePath }
+            stateBeforeClear.lastAlertAudioPath?.let { add(it) }
+        }
         SnoreMonitorStateHolder.clearRecentDetections()
+        viewModelScope.launch(Dispatchers.IO) {
+            logRepository.clearAll(referencedPaths)
+        }
     }
 
     fun testAlertFeedback() {

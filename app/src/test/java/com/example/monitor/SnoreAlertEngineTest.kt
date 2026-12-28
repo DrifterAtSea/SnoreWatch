@@ -308,11 +308,60 @@ class SnoreAlertEngineTest {
     }
 
     @Test
+    fun `snoring and breathing combine toward consecutive trigger count and sub-threshold breathing resets`() {
+        val engine = SnoreAlertEngine()
+        val config = MonitorConfig(
+            consecutiveSnoresRequired = 3,
+            timeWindowSeconds = 15,
+            minSnoreConfidencePercent = 80,
+        )
+
+        // 1: Snoring at 86% -> streak 1
+        val e1 = engine.evaluate("Snoring", confidence = 0.86f, isSnoring = true, isUnknown = false, nowMs = 1_000L, config = config)
+        assertTrue(e1.isNewSnoreEvent)
+        assertEquals(1, e1.currentStreak)
+        assertFalse(e1.shouldTriggerAlert)
+
+        engine.evaluate("Silence", confidence = 0.90f, isSnoring = false, isUnknown = false, nowMs = 2_000L, config = config)
+
+        // 2: Breathing at 83% -> treated identically to snoring, streak 2
+        val e2 = engine.evaluate("Breathing", confidence = 0.83f, isSnoring = true, isUnknown = false, nowMs = 3_500L, config = config)
+        assertTrue(e2.isNewSnoreEvent)
+        assertEquals(2, e2.currentStreak)
+        assertFalse(e2.shouldTriggerAlert)
+
+        engine.evaluate("Silence", confidence = 0.90f, isSnoring = false, isUnknown = false, nowMs = 4_500L, config = config)
+
+        // 3: Breathing below threshold (74% < 80%) -> resets streak to 0
+        val weakBreath = engine.evaluate("Breathing", confidence = 0.74f, isSnoring = true, isUnknown = false, nowMs = 6_000L, config = config)
+        assertFalse(weakBreath.isNewSnoreEvent)
+        assertFalse(weakBreath.shouldTriggerAlert)
+        assertEquals(0, weakBreath.currentStreak)
+
+        engine.evaluate("Silence", confidence = 0.90f, isSnoring = false, isUnknown = false, nowMs = 7_000L, config = config)
+
+        // Fresh sequence of Breathing + Snoring + Breathing (>= 80%) triggers alert on 3rd
+        val f1 = engine.evaluate("Breathing", confidence = 0.85f, isSnoring = true, isUnknown = false, nowMs = 8_500L, config = config)
+        assertEquals(1, f1.currentStreak)
+        engine.evaluate("Silence", confidence = 0.90f, isSnoring = false, isUnknown = false, nowMs = 9_500L, config = config)
+
+        val f2 = engine.evaluate("Snoring", confidence = 0.88f, isSnoring = true, isUnknown = false, nowMs = 11_000L, config = config)
+        assertEquals(2, f2.currentStreak)
+        engine.evaluate("Silence", confidence = 0.90f, isSnoring = false, isUnknown = false, nowMs = 12_000L, config = config)
+
+        val f3 = engine.evaluate("Breathing", confidence = 0.91f, isSnoring = true, isUnknown = false, nowMs = 13_500L, config = config)
+        assertTrue(f3.isNewSnoreEvent)
+        assertTrue(f3.shouldTriggerAlert)
+        assertTrue(f3.inCooldown)
+    }
+
+    @Test
     fun `yamnet sound catalog contains all 521 sounds without dashes`() {
         assertEquals(521, YamnetSoundCatalog.sounds.size)
         assertEquals("A capella", YamnetSoundCatalog.sounds.first())
         assertEquals("Zither", YamnetSoundCatalog.sounds.last())
         assertTrue(YamnetSoundCatalog.sounds.contains("Snoring"))
+        assertTrue(YamnetSoundCatalog.sounds.contains("Breathing"))
         assertTrue(YamnetSoundCatalog.sounds.none { it.startsWith("-") })
     }
 }

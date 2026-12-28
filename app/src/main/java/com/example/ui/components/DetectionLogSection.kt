@@ -111,7 +111,11 @@ fun DetectionLogSection(
                     )
                 }
 
-                if (detections.isNotEmpty() || !lastAlertAudioPath.isNullOrBlank()) {
+                if (detections.isNotEmpty() ||
+                    !lastAlertAudioPath.isNullOrBlank() ||
+                    totalSnores > 0 ||
+                    totalAlerts > 0
+                ) {
                     TextButton(
                         onClick = onClearLog,
                         modifier = Modifier

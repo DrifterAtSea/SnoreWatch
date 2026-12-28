@@ -17,6 +17,44 @@ object SnoreMonitorStateHolder {
     val state: StateFlow<MonitorUiState> = _state.asStateFlow()
 
     private var nextEventId = 1L
+    private var hydratedFromDisk = false
+
+    fun hydrateFromDiskIfNeeded(persisted: SnoreLogRepository.PersistedSnoreLog) {
+        if (hydratedFromDisk) return
+        hydratedFromDisk = true
+
+        val maxId = persisted.detections.maxOfOrNull { it.id } ?: 0L
+        if (maxId >= nextEventId) {
+            nextEventId = maxId + 1L
+        }
+
+        _state.update { current ->
+            if (current.recentDetections.isNotEmpty() || current.totalSnoresDetected > 0) {
+                current
+            } else {
+                current.copy(
+                    totalSnoresDetected = persisted.totalSnoresDetected,
+                    totalAlertsTriggered = persisted.totalAlertsTriggered,
+                    lastAlertTimestampMs = persisted.lastAlertTimestampMs,
+                    lastAlertAudioPath = persisted.lastAlertAudioPath,
+                    lastAlertAudioDurationSeconds = persisted.lastAlertAudioDurationSeconds,
+                    recentDetections = persisted.detections.take(MAX_LOG_ENTRIES),
+                )
+            }
+        }
+    }
+
+    fun currentLogSnapshot(): SnoreLogRepository.PersistedSnoreLog {
+        val current = _state.value
+        return SnoreLogRepository.PersistedSnoreLog(
+            detections = current.recentDetections,
+            totalSnoresDetected = current.totalSnoresDetected,
+            totalAlertsTriggered = current.totalAlertsTriggered,
+            lastAlertTimestampMs = current.lastAlertTimestampMs,
+            lastAlertAudioPath = current.lastAlertAudioPath,
+            lastAlertAudioDurationSeconds = current.lastAlertAudioDurationSeconds,
+        )
+    }
 
     fun updateConfig(config: MonitorConfig) {
         val clamped = config.clamped()
@@ -178,9 +216,13 @@ object SnoreMonitorStateHolder {
     }
 
     fun clearRecentDetections() {
+        hydratedFromDisk = true
         _state.update {
             it.copy(
                 recentDetections = emptyList(),
+                totalSnoresDetected = 0,
+                totalAlertsTriggered = 0,
+                lastAlertTimestampMs = null,
                 lastAlertAudioPath = null,
                 lastAlertAudioDurationSeconds = 0,
             )

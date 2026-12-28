@@ -139,12 +139,12 @@ class YamnetAudioClassifier(private val context: Context) {
 
         val primary = labeled.first()
         val secondary = labeled.drop(1).take(2)
-        val isSnoring = isSnoringLabel(primary.first)
+        val isTargetSound = isSnoringOrBreathingLabel(primary.first)
 
         return ClassificationSample(
             label = primary.first,
             confidence = primary.second,
-            isSnoring = isSnoring,
+            isSnoring = isTargetSound,
             isUnknown = false,
             secondary = secondary,
             audioLevel = audioLevel,
@@ -211,9 +211,10 @@ class YamnetAudioClassifier(private val context: Context) {
         }
     }
 
-    private fun isSnoringLabel(label: String): Boolean {
+    private fun isSnoringOrBreathingLabel(label: String): Boolean {
         return label.equals("Snoring", ignoreCase = true) ||
-            label.contains("snoring", ignoreCase = true)
+            label.contains("snoring", ignoreCase = true) ||
+            label.equals("Breathing", ignoreCase = true)
     }
 
     private fun readTensorSamples(tensorAudio: TensorAudio): FloatArray {

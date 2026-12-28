@@ -3,15 +3,15 @@ package com.example.monitor
 import kotlin.math.ceil
 
 /**
- * Pure Kotlin state machine that tracks distinct consecutive valid snore events within a
- * rolling time window and enforces a strict post-alert cooldown period.
+ * Pure Kotlin state machine that tracks distinct consecutive valid snore/breathing events
+ * within a rolling time window and enforces a strict post-alert cooldown period.
  *
- * A snoring classification is only valid when its confidence meets or exceeds
- * [MonitorConfig.minSnoreConfidence] (default 80%). If a distinct snore is detected below
- * this threshold, or if a non-snoring active sound occurs, the consecutive snore counter
- * resets to zero.
+ * A snoring or breathing classification is only valid when its confidence meets or exceeds
+ * [MonitorConfig.minSnoreConfidence] (default 80%). If a distinct snore or breathing sound is
+ * detected below this threshold, or if a non-target active sound occurs, the consecutive
+ * counter resets to zero.
  *
- * Rising-edge + refractory deduplication ensures a single physical snore spanning multiple
+ * Rising-edge + refractory deduplication ensures a single physical sound spanning multiple
  * overlapping YAMNet inference buffers (including its trailing decay tail) is counted
  * exactly once and does not self-reset.
  */
@@ -181,7 +181,6 @@ class SnoreAlertEngine(
         if (isUnknown) return true
         val normalized = label.trim().lowercase()
         return normalized == "silence" ||
-            normalized == "breathing" ||
             normalized == "inside, small room" ||
             normalized == "white noise"
     }

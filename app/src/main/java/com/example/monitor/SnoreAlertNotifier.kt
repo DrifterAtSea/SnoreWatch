@@ -205,8 +205,12 @@ class SnoreAlertNotifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val snoreWord = if (consecutiveSnores == 1) "snore" else "consecutive snores"
-        val body = "$consecutiveSnores $snoreWord detected within ${windowSeconds}s. Pausing detection for 10s."
+        val soundWord = if (consecutiveSnores == 1) {
+            "snore/breathing sound"
+        } else {
+            "consecutive snore/breathing sounds"
+        }
+        val body = "$consecutiveSnores $soundWord detected within ${windowSeconds}s. Pausing detection for 10s."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS_ID)
             .setSmallIcon(R.drawable.ic_stat_snorewatch)

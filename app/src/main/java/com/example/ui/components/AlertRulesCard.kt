@@ -317,13 +317,13 @@ fun AlertRulesCard(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                val snoreText = if (config.consecutiveSnoresRequired == 1) {
-                    "1 snore"
+                val countText = if (config.consecutiveSnoresRequired == 1) {
+                    "1 snore or breathing sound"
                 } else {
-                    "${config.consecutiveSnoresRequired} consecutive snores"
+                    "${config.consecutiveSnoresRequired} consecutive snore/breathing sounds"
                 }
                 Text(
-                    text = "Plays alert sound, vibrates, and sends a status bar notification after $snoreText (≥${config.minSnoreConfidencePercent}% confidence) within ${config.timeWindowSeconds}s, then pauses detection for 10s. Any snore below ${config.minSnoreConfidencePercent}% or non-snoring sound resets the count.",
+                    text = "Plays alert sound, vibrates, and sends a status bar notification after $countText (≥${config.minSnoreConfidencePercent}% confidence) within ${config.timeWindowSeconds}s, then pauses detection for 10s. Any snore or breathing sound below ${config.minSnoreConfidencePercent}% or other active sound resets the count.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp),

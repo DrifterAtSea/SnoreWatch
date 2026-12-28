@@ -173,7 +173,8 @@ fun SoundsCatalogDialog(
                         }
                     } else {
                         items(filteredSounds, key = { it }) { soundName ->
-                            val isSnoring = soundName.equals("Snoring", ignoreCase = true)
+                            val isAlertTrigger = soundName.equals("Snoring", ignoreCase = true) ||
+                                soundName.equals("Breathing", ignoreCase = true)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -183,19 +184,19 @@ fun SoundsCatalogDialog(
                             ) {
                                 Text(
                                     text = soundName,
-                                    style = if (isSnoring) {
+                                    style = if (isAlertTrigger) {
                                         MaterialTheme.typography.titleSmall
                                     } else {
                                         MaterialTheme.typography.bodyMedium
                                     },
-                                    color = if (isSnoring) {
+                                    color = if (isAlertTrigger) {
                                         MaterialTheme.colorScheme.secondary
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (isSnoring) {
+                                if (isAlertTrigger) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = MaterialTheme.colorScheme.secondaryContainer,

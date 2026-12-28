@@ -58,6 +58,7 @@ class SnoreMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var notifier: SnoreAlertNotifier
     private lateinit var yamnetClassifier: YamnetAudioClassifier
+    private lateinit var logRepository: SnoreLogRepository
     private val alertEngine = SnoreAlertEngine()
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -67,6 +68,8 @@ class SnoreMonitorService : Service() {
         super.onCreate()
         notifier = SnoreAlertNotifier(applicationContext)
         yamnetClassifier = YamnetAudioClassifier(applicationContext)
+        logRepository = SnoreLogRepository(applicationContext)
+        SnoreMonitorStateHolder.hydrateFromDiskIfNeeded(logRepository.load())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -192,6 +195,10 @@ class SnoreMonitorService : Service() {
                         audioFilePath = savedClipPath,
                         audioDurationSeconds = savedClipDurationSeconds,
                     )
+
+                    if (evaluation.isNewSnoreEvent || evaluation.shouldTriggerAlert) {
+                        logRepository.save(SnoreMonitorStateHolder.currentLogSnapshot())
+                    }
 
                     if (evaluation.inCooldown) {
                         delay(COOLDOWN_TICK_INTERVAL_MS)

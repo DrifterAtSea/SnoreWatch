@@ -12,7 +12,7 @@
     <string name="ready_to_monitor">Ready to listen</string>
     <string name="tap_start_hint">Tap Start Monitoring to classify room sounds in real time with YAMNet.</string>
     <string name="live_classification_label">LIVE YAMNET CLASSIFICATION</string>
-    <string name="snore_streak_label">Consecutive snores</string>
+    <string name="snore_streak_label">Consecutive snores / breaths</string>
     <string name="alert_rules_title">Snore Alert Thresholds</string>
     <string name="consecutive_snores_label">Consecutive Snores</string>
     <string name="time_window_label">Detection Window</string>
@@ -21,9 +21,9 @@
     <string name="clear_log">Clear</string>
     <string name="logging_on">Logging: On</string>
     <string name="logging_off">Logging: Off</string>
-    <string name="logging_disabled_notice">Logging is disabled. Detected snores still trigger alerts.</string>
-    <string name="empty_log_title">No snores logged yet</string>
-    <string name="empty_log_subtitle">Only detected snoring events are recorded here when logging is enabled.</string>
+    <string name="logging_disabled_notice">Logging is disabled. Detected snoring and breathing alerts still work.</string>
+    <string name="empty_log_title">No snores or breaths logged yet</string>
+    <string name="empty_log_subtitle">Detected snoring and breathing events meeting the confidence threshold are recorded here when logging is enabled.</string>
     <string name="play_clip">Play</string>
     <string name="stop_clip">Stop</string>
     <string name="recorded_clip_label">Recorded alert audio</string>
@@ -42,8 +42,8 @@
     <string name="notification_alert_channel_name">Snore Alerts</string>
     <string name="notification_alert_channel_desc">Alerts when consecutive snores are detected within your configured time window.</string>
     <string name="notification_service_title">SnoreWatch is monitoring</string>
-    <string name="notification_service_text">Listening for snoring with YAMNet · Device kept awake</string>
-    <string name="notification_alert_title">Snoring Detected</string>
+    <string name="notification_service_text">Listening for snoring &amp; breathing with YAMNet · Device kept awake</string>
+    <string name="notification_alert_title">Snoring / Breathing Detected</string>
     <string name="cooldown_banner_prefix">Alert triggered · Next detection in</string>
     <string name="alerts_triggered_label">Alerts</string>
     <string name="total_snores_label">Snores</string>
