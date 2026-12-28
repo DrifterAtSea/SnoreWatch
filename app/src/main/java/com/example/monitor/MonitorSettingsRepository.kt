@@ -18,6 +18,7 @@ class MonitorSettingsRepository(private val context: Context) {
     private object Keys {
         val CONSECUTIVE_SNORES = intPreferencesKey("consecutive_snores_required")
         val TIME_WINDOW_SECONDS = intPreferencesKey("time_window_seconds")
+        val MIN_SNORE_CONFIDENCE_PERCENT = intPreferencesKey("min_snore_confidence_percent")
         val LOGGING_ENABLED = booleanPreferencesKey("logging_enabled")
     }
 
@@ -27,6 +28,8 @@ class MonitorSettingsRepository(private val context: Context) {
                 ?: SnoreMonitorDefaults.DEFAULT_CONSECUTIVE_SNORES,
             timeWindowSeconds = prefs[Keys.TIME_WINDOW_SECONDS]
                 ?: SnoreMonitorDefaults.DEFAULT_TIME_WINDOW_SECONDS,
+            minSnoreConfidencePercent = prefs[Keys.MIN_SNORE_CONFIDENCE_PERCENT]
+                ?: SnoreMonitorDefaults.DEFAULT_SNORE_CONFIDENCE_PERCENT,
         ).clamped()
     }
 
@@ -51,6 +54,16 @@ class MonitorSettingsRepository(private val context: Context) {
         )
         context.snoreSettingsDataStore.edit { prefs ->
             prefs[Keys.TIME_WINDOW_SECONDS] = clamped
+        }
+    }
+
+    suspend fun updateMinSnoreConfidencePercent(percent: Int) {
+        val clamped = percent.coerceIn(
+            SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT,
+            SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT,
+        )
+        context.snoreSettingsDataStore.edit { prefs ->
+            prefs[Keys.MIN_SNORE_CONFIDENCE_PERCENT] = clamped
         }
     }
 

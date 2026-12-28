@@ -66,6 +66,7 @@ import com.example.ui.components.SoundsCatalogDialog
 @Composable
 fun SnoreWatchScreen(
     uiState: MonitorUiState,
+    playingAudioPath: String?,
     hasAudioPermission: Boolean,
     permanentlyDeniedAudio: Boolean,
     onStartMonitoringClick: () -> Unit,
@@ -74,7 +75,9 @@ fun SnoreWatchScreen(
     onOpenSettingsClick: () -> Unit,
     onConsecutiveSnoresChanged: (Int) -> Unit,
     onTimeWindowChanged: (Int) -> Unit,
+    onMinSnoreConfidenceChanged: (Int) -> Unit,
     onToggleLoggingClick: () -> Unit,
+    onTogglePlayClip: (String) -> Unit,
     onClearLogClick: () -> Unit,
     onTestAlertClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -163,13 +166,18 @@ fun SnoreWatchScreen(
                                 config = uiState.config,
                                 onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
                                 onTimeWindowChanged = onTimeWindowChanged,
+                                onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
                             )
                             DetectionLogSection(
                                 detections = uiState.recentDetections,
                                 isLoggingEnabled = uiState.isLoggingEnabled,
                                 totalSnores = uiState.totalSnoresDetected,
                                 totalAlerts = uiState.totalAlertsTriggered,
+                                playingAudioPath = playingAudioPath,
+                                lastAlertAudioPath = uiState.lastAlertAudioPath,
+                                lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
                                 onToggleLogging = onToggleLoggingClick,
+                                onTogglePlayClip = onTogglePlayClip,
                                 onClearLog = onClearLogClick,
                             )
                         }
@@ -193,6 +201,7 @@ fun SnoreWatchScreen(
                         config = uiState.config,
                         onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
                         onTimeWindowChanged = onTimeWindowChanged,
+                        onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
                     )
 
                     DetectionLogSection(
@@ -200,7 +209,11 @@ fun SnoreWatchScreen(
                         isLoggingEnabled = uiState.isLoggingEnabled,
                         totalSnores = uiState.totalSnoresDetected,
                         totalAlerts = uiState.totalAlertsTriggered,
+                        playingAudioPath = playingAudioPath,
+                        lastAlertAudioPath = uiState.lastAlertAudioPath,
+                        lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
                         onToggleLogging = onToggleLoggingClick,
+                        onTogglePlayClip = onTogglePlayClip,
                         onClearLog = onClearLogClick,
                     )
                 }

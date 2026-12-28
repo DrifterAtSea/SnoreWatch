@@ -18,9 +18,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PauseCircleOutline
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,11 +57,20 @@ fun DetectionLogSection(
     isLoggingEnabled: Boolean,
     totalSnores: Int,
     totalAlerts: Int,
+    playingAudioPath: String?,
+    lastAlertAudioPath: String?,
+    lastAlertAudioDurationSeconds: Int,
     onToggleLogging: () -> Unit,
+    onTogglePlayClip: (String) -> Unit,
     onClearLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val visibleDetections = remember(detections) { detections.take(30) }
+    val showStandaloneLastClip = remember(visibleDetections, lastAlertAudioPath) {
+        !lastAlertAudioPath.isNullOrBlank() &&
+            visibleDetections.none { it.audioFilePath == lastAlertAudioPath }
+    }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -98,7 +111,7 @@ fun DetectionLogSection(
                     )
                 }
 
-                if (detections.isNotEmpty()) {
+                if (detections.isNotEmpty() || !lastAlertAudioPath.isNullOrBlank()) {
                     TextButton(
                         onClick = onClearLog,
                         modifier = Modifier
@@ -198,7 +211,15 @@ fun DetectionLogSection(
                 )
             }
 
-            if (detections.isEmpty()) {
+            if (showStandaloneLastClip && lastAlertAudioPath != null) {
+                RecordedAlertAudioBar(
+                    durationSeconds = lastAlertAudioDurationSeconds,
+                    isPlaying = playingAudioPath == lastAlertAudioPath,
+                    onTogglePlay = { onTogglePlayClip(lastAlertAudioPath) },
+                )
+            }
+
+            if (visibleDetections.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -235,13 +256,107 @@ fun DetectionLogSection(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    detections.take(30).forEach { sound ->
+                    visibleDetections.forEach { sound ->
+                        // Place the Play button directly above the snore that triggered the notification.
+                        if (sound.triggeredAlert && !sound.audioFilePath.isNullOrBlank()) {
+                            RecordedAlertAudioBar(
+                                durationSeconds = sound.audioDurationSeconds,
+                                isPlaying = playingAudioPath == sound.audioFilePath,
+                                onTogglePlay = { onTogglePlayClip(sound.audioFilePath) },
+                            )
+                        }
                         SnoreLogRow(
                             sound = sound,
                             formattedTime = timeFormatter.format(Date(sound.timestampMs)),
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordedAlertAudioBar(
+    durationSeconds: Int,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.recorded_clip_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (durationSeconds > 0) "${durationSeconds}s window clip" else "Saved WAV clip",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Button(
+                onClick = onTogglePlay,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("play_snore_clip_button"),
+                shape = MaterialTheme.shapes.small,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isPlaying) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    contentColor = if (isPlaying) {
+                        MaterialTheme.colorScheme.onSecondary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
+                ),
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(if (isPlaying) R.string.stop_clip else R.string.play_clip),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }

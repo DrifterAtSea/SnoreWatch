@@ -9,6 +9,10 @@ object SnoreMonitorDefaults {
     const val MAX_TIME_WINDOW_SECONDS = 30
     const val DEFAULT_TIME_WINDOW_SECONDS = 10
 
+    const val MIN_SNORE_CONFIDENCE_PERCENT = 70
+    const val MAX_SNORE_CONFIDENCE_PERCENT = 100
+    const val DEFAULT_SNORE_CONFIDENCE_PERCENT = 80
+
     const val COOLDOWN_DURATION_MS = 10_000L
     const val UNKNOWN_SOUND_LABEL = "Unknown sound"
 }
@@ -23,7 +27,11 @@ enum class MonitorPhase {
 data class MonitorConfig(
     val consecutiveSnoresRequired: Int = SnoreMonitorDefaults.DEFAULT_CONSECUTIVE_SNORES,
     val timeWindowSeconds: Int = SnoreMonitorDefaults.DEFAULT_TIME_WINDOW_SECONDS,
+    val minSnoreConfidencePercent: Int = SnoreMonitorDefaults.DEFAULT_SNORE_CONFIDENCE_PERCENT,
 ) {
+    val minSnoreConfidence: Float
+        get() = minSnoreConfidencePercent / 100f
+
     fun clamped(): MonitorConfig = MonitorConfig(
         consecutiveSnoresRequired = consecutiveSnoresRequired.coerceIn(
             SnoreMonitorDefaults.MIN_CONSECUTIVE_SNORES,
@@ -32,6 +40,10 @@ data class MonitorConfig(
         timeWindowSeconds = timeWindowSeconds.coerceIn(
             SnoreMonitorDefaults.MIN_TIME_WINDOW_SECONDS,
             SnoreMonitorDefaults.MAX_TIME_WINDOW_SECONDS,
+        ),
+        minSnoreConfidencePercent = minSnoreConfidencePercent.coerceIn(
+            SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT,
+            SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT,
         ),
     )
 }
@@ -44,6 +56,8 @@ data class DetectedSound(
     val isUnknown: Boolean,
     val timestampMs: Long,
     val triggeredAlert: Boolean = false,
+    val audioFilePath: String? = null,
+    val audioDurationSeconds: Int = 0,
 )
 
 data class MonitorUiState(
@@ -65,6 +79,8 @@ data class MonitorUiState(
     val totalSnoresDetected: Int = 0,
     val totalAlertsTriggered: Int = 0,
     val lastAlertTimestampMs: Long? = null,
+    val lastAlertAudioPath: String? = null,
+    val lastAlertAudioDurationSeconds: Int = 0,
     val recentDetections: List<DetectedSound> = emptyList(),
     val errorMessage: String? = null,
 )

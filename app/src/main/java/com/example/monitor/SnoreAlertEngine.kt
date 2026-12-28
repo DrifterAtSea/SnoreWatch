@@ -3,11 +3,17 @@ package com.example.monitor
 import kotlin.math.ceil
 
 /**
- * Pure Kotlin state machine that tracks distinct consecutive snore events within a rolling
- * time window and enforces a strict post-alert cooldown period.
+ * Pure Kotlin state machine that tracks distinct consecutive valid snore events within a
+ * rolling time window and enforces a strict post-alert cooldown period.
  *
- * Uses rising-edge + refractory deduplication so a single physical snore spanning multiple
- * overlapping YAMNet classification windows is counted exactly once rather than multiple times.
+ * A snoring classification is only valid when its confidence meets or exceeds
+ * [MonitorConfig.minSnoreConfidence] (default 80%). If a distinct snore is detected below
+ * this threshold, or if a non-snoring active sound occurs, the consecutive snore counter
+ * resets to zero.
+ *
+ * Rising-edge + refractory deduplication ensures a single physical snore spanning multiple
+ * overlapping YAMNet inference buffers (including its trailing decay tail) is counted
+ * exactly once and does not self-reset.
  */
 class SnoreAlertEngine(
     private val cooldownDurationMs: Long = SnoreMonitorDefaults.COOLDOWN_DURATION_MS,
@@ -29,11 +35,12 @@ class SnoreAlertEngine(
 
     private val snoreTimestamps = ArrayDeque<Long>()
     private var cooldownUntilMs: Long = 0L
-    private var inActiveSnore: Boolean = false
-    private var lastSnoreCountedMs: Long = Long.MIN_VALUE
+    private var inActiveValidSnore: Boolean = false
+    private var lastValidSnoreCountedMs: Long = Long.MIN_VALUE
 
     fun evaluate(
         label: String,
+        confidence: Float,
         isSnoring: Boolean,
         isUnknown: Boolean,
         nowMs: Long,
@@ -42,7 +49,7 @@ class SnoreAlertEngine(
         val safeConfig = config.clamped()
 
         if (nowMs < cooldownUntilMs) {
-            inActiveSnore = false
+            inActiveValidSnore = false
             return EvaluationResult(
                 inCooldown = true,
                 cooldownRemainingMs = cooldownUntilMs - nowMs,
@@ -56,19 +63,46 @@ class SnoreAlertEngine(
         pruneExpired(nowMs, windowMs)
 
         if (isSnoring) {
-            val elapsedSinceLast = if (lastSnoreCountedMs == Long.MIN_VALUE) {
+            val elapsedSinceLastValid = if (lastValidSnoreCountedMs == Long.MIN_VALUE) {
                 Long.MAX_VALUE
             } else {
-                nowMs - lastSnoreCountedMs
+                nowMs - lastValidSnoreCountedMs
             }
 
-            val isNewSnore = (!inActiveSnore && elapsedSinceLast >= minSnoreSeparationMs) ||
-                (inActiveSnore && elapsedSinceLast >= continuousSnorePeriodMs)
+            val meetsThreshold = confidence >= safeConfig.minSnoreConfidence
 
-            inActiveSnore = true
+            if (!meetsThreshold) {
+                // Allow the trailing decay frame(s) of a valid snore that was just counted
+                // to pass without self-resetting that snore.
+                if (inActiveValidSnore && elapsedSinceLastValid < minSnoreSeparationMs) {
+                    return EvaluationResult(
+                        inCooldown = false,
+                        cooldownRemainingMs = 0L,
+                        currentStreak = snoreTimestamps.size,
+                        shouldTriggerAlert = false,
+                        isNewSnoreEvent = false,
+                    )
+                }
+
+                // Any distinct snore detected below the confidence threshold resets the streak to 0.
+                inActiveValidSnore = false
+                snoreTimestamps.clear()
+                return EvaluationResult(
+                    inCooldown = false,
+                    cooldownRemainingMs = 0L,
+                    currentStreak = 0,
+                    shouldTriggerAlert = false,
+                    isNewSnoreEvent = false,
+                )
+            }
+
+            val isNewSnore = (!inActiveValidSnore && elapsedSinceLastValid >= minSnoreSeparationMs) ||
+                (inActiveValidSnore && elapsedSinceLastValid >= continuousSnorePeriodMs)
+
+            inActiveValidSnore = true
 
             if (!isNewSnore) {
-                // Ongoing tail frame of the same snore — do not double-count
+                // Ongoing frame of the same valid snore — do not double-count
                 return EvaluationResult(
                     inCooldown = false,
                     cooldownRemainingMs = 0L,
@@ -78,13 +112,13 @@ class SnoreAlertEngine(
                 )
             }
 
-            lastSnoreCountedMs = nowMs
+            lastValidSnoreCountedMs = nowMs
             snoreTimestamps.addLast(nowMs)
 
             if (snoreTimestamps.size >= safeConfig.consecutiveSnoresRequired) {
                 snoreTimestamps.clear()
-                inActiveSnore = false
-                lastSnoreCountedMs = Long.MIN_VALUE
+                inActiveValidSnore = false
+                lastValidSnoreCountedMs = Long.MIN_VALUE
                 cooldownUntilMs = nowMs + cooldownDurationMs
                 return EvaluationResult(
                     inCooldown = true,
@@ -104,7 +138,7 @@ class SnoreAlertEngine(
             )
         }
 
-        inActiveSnore = false
+        inActiveValidSnore = false
 
         // Preserve streak during natural quiet breathing pauses between snores,
         // while resetting if another distinct recognized sound interrupts.
@@ -133,8 +167,8 @@ class SnoreAlertEngine(
     fun reset() {
         snoreTimestamps.clear()
         cooldownUntilMs = 0L
-        inActiveSnore = false
-        lastSnoreCountedMs = Long.MIN_VALUE
+        inActiveValidSnore = false
+        lastValidSnoreCountedMs = Long.MIN_VALUE
     }
 
     private fun pruneExpired(nowMs: Long, windowMs: Long) {

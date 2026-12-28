@@ -78,12 +78,17 @@ fun AcousticRadarCard(
     uiState: MonitorUiState,
     modifier: Modifier = Modifier,
 ) {
-    val isSnoring = uiState.isMonitoring && uiState.currentIsSnoring
+    val isValidSnoring = uiState.isMonitoring &&
+        uiState.currentIsSnoring &&
+        uiState.currentConfidence >= uiState.config.minSnoreConfidence
+    val isSubThresholdSnoring = uiState.isMonitoring &&
+        uiState.currentIsSnoring &&
+        !isValidSnoring
     val isCooldown = uiState.phase == MonitorPhase.COOLDOWN
 
     val accentColor by animateColorAsState(
         targetValue = when {
-            isCooldown || isSnoring -> MaterialTheme.colorScheme.secondary
+            isCooldown || isValidSnoring -> MaterialTheme.colorScheme.secondary
             uiState.isMonitoring -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.tertiary
         },
@@ -93,7 +98,7 @@ fun AcousticRadarCard(
 
     val borderColor by animateColorAsState(
         targetValue = when {
-            isCooldown || isSnoring -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+            isCooldown || isValidSnoring -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
             uiState.isMonitoring -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
             else -> MaterialTheme.colorScheme.outlineVariant
         },
@@ -248,7 +253,7 @@ fun AcousticRadarCard(
                         Box(contentAlignment = Alignment.Center) {
                             val icon = when {
                                 isCooldown -> Icons.Rounded.HourglassTop
-                                isSnoring -> Icons.Rounded.NotificationsActive
+                                isValidSnoring -> Icons.Rounded.NotificationsActive
                                 uiState.isMonitoring && uiState.currentIsUnknown -> Icons.Rounded.QuestionMark
                                 uiState.isMonitoring -> Icons.Rounded.GraphicEq
                                 else -> Icons.Rounded.Hearing
@@ -280,7 +285,7 @@ fun AcousticRadarCard(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.headlineLarge,
-                        color = if (isSnoring) {
+                        color = if (isValidSnoring) {
                             MaterialTheme.colorScheme.secondary
                         } else {
                             MaterialTheme.colorScheme.onSurface
@@ -317,6 +322,19 @@ fun AcousticRadarCard(
                                     text = "$pct% confidence",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accentColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (isSubThresholdSnoring) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            ) {
+                                Text(
+                                    text = "Below ${uiState.config.minSnoreConfidencePercent}% threshold",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }

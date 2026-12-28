@@ -16,6 +16,7 @@
     <string name="alert_rules_title">Snore Alert Thresholds</string>
     <string name="consecutive_snores_label">Consecutive Snores</string>
     <string name="time_window_label">Detection Window</string>
+    <string name="snore_confidence_label">Snore Confidence</string>
     <string name="recent_detections_title">Snore Detection Log</string>
     <string name="clear_log">Clear</string>
     <string name="logging_on">Logging: On</string>
@@ -23,6 +24,9 @@
     <string name="logging_disabled_notice">Logging is disabled. Detected snores still trigger alerts.</string>
     <string name="empty_log_title">No snores logged yet</string>
     <string name="empty_log_subtitle">Only detected snoring events are recorded here when logging is enabled.</string>
+    <string name="play_clip">Play</string>
+    <string name="stop_clip">Stop</string>
+    <string name="recorded_clip_label">Recorded alert audio</string>
     <string name="sounds_button">Sounds</string>
     <string name="sounds_dialog_title">YAMNet Sounds</string>
     <string name="sounds_search_hint">Search sounds…</string>

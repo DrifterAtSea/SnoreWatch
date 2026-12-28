@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +40,7 @@ fun AlertRulesCard(
     config: MonitorConfig,
     onConsecutiveSnoresChanged: (Int) -> Unit,
     onTimeWindowChanged: (Int) -> Unit,
+    onMinSnoreConfidenceChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -225,6 +227,90 @@ fun AlertRulesCard(
                 }
             }
 
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Slider 3: Minimum Snore Confidence (70% to 100%, 1% increments, default 80%)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.snore_confidence_label),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                    ) {
+                        Text(
+                            text = "${config.minSnoreConfidencePercent}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .testTag("snore_confidence_value"),
+                        )
+                    }
+                }
+
+                Slider(
+                    value = config.minSnoreConfidencePercent.toFloat(),
+                    onValueChange = { raw ->
+                        onMinSnoreConfidenceChanged(
+                            raw.roundToInt().coerceIn(
+                                SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT,
+                                SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT,
+                            ),
+                        )
+                    },
+                    valueRange = SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT.toFloat()..
+                        SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT.toFloat(),
+                    steps = SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT -
+                        SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT - 1,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.tertiary,
+                        activeTrackColor = MaterialTheme.colorScheme.tertiary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("snore_confidence_slider")
+                        .semantics {
+                            contentDescription = "Minimum snore confidence percentage slider, 70 to 100 percent in 1 percent increments"
+                        },
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "${SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Max ${SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             // Active rule explanation pill
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -237,7 +323,7 @@ fun AlertRulesCard(
                     "${config.consecutiveSnoresRequired} consecutive snores"
                 }
                 Text(
-                    text = "Plays alert sound, vibrates, and sends a status bar notification after $snoreText within ${config.timeWindowSeconds}s, then pauses detection for 10s.",
+                    text = "Plays alert sound, vibrates, and sends a status bar notification after $snoreText (≥${config.minSnoreConfidencePercent}% confidence) within ${config.timeWindowSeconds}s, then pauses detection for 10s. Any snore below ${config.minSnoreConfidencePercent}% or non-snoring sound resets the count.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp),

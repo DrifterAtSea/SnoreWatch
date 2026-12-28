@@ -9,8 +9,10 @@ import kotlinx.coroutines.launch
 class SnoreMonitorViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepository = MonitorSettingsRepository(application.applicationContext)
     private val notifier = SnoreAlertNotifier(application.applicationContext)
+    private val clipPlayer = SnoreClipPlayer()
 
     val uiState: StateFlow<MonitorUiState> = SnoreMonitorStateHolder.state
+    val playingAudioPath: StateFlow<String?> = clipPlayer.playingAudioPath
 
     init {
         notifier.ensureChannelsCreated()
@@ -52,6 +54,15 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun updateMinSnoreConfidencePercent(percent: Int) {
+        val current = uiState.value.config
+        val updated = current.copy(minSnoreConfidencePercent = percent).clamped()
+        SnoreMonitorStateHolder.updateConfig(updated)
+        viewModelScope.launch {
+            settingsRepository.updateMinSnoreConfidencePercent(updated.minSnoreConfidencePercent)
+        }
+    }
+
     fun toggleLoggingEnabled() {
         val next = !uiState.value.isLoggingEnabled
         SnoreMonitorStateHolder.setLoggingEnabled(next)
@@ -60,7 +71,12 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun togglePlayClip(filePath: String) {
+        clipPlayer.togglePlay(filePath)
+    }
+
     fun clearRecentDetections() {
+        clipPlayer.stop()
         SnoreMonitorStateHolder.clearRecentDetections()
     }
 
@@ -70,5 +86,10 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
             consecutiveSnores = cfg.consecutiveSnoresRequired,
             windowSeconds = cfg.timeWindowSeconds,
         )
+    }
+
+    override fun onCleared() {
+        clipPlayer.release()
+        super.onCleared()
     }
 }

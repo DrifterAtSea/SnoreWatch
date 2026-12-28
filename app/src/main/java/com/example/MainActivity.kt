@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SnoreWatchTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val playingAudioPath by viewModel.playingAudioPath.collectAsStateWithLifecycle()
 
                 var hasAudioPermission by remember {
                     mutableStateOf(checkAudioPermission())
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
                 SnoreWatchScreen(
                     uiState = uiState,
+                    playingAudioPath = playingAudioPath,
                     hasAudioPermission = hasAudioPermission,
                     permanentlyDeniedAudio = permanentlyDeniedAudio,
                     onStartMonitoringClick = {
@@ -132,7 +134,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onConsecutiveSnoresChanged = { viewModel.updateConsecutiveSnores(it) },
                     onTimeWindowChanged = { viewModel.updateTimeWindowSeconds(it) },
+                    onMinSnoreConfidenceChanged = { viewModel.updateMinSnoreConfidencePercent(it) },
                     onToggleLoggingClick = { viewModel.toggleLoggingEnabled() },
+                    onTogglePlayClip = { viewModel.togglePlayClip(it) },
                     onClearLogClick = { viewModel.clearRecentDetections() },
                     onTestAlertClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

@@ -19,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Foreground microphone service that runs YAMNet audio classification continuously and
@@ -36,6 +37,8 @@ class SnoreMonitorService : Service() {
         private const val CLASSIFICATION_INTERVAL_MS = 500L
         private const val COOLDOWN_TICK_INTERVAL_MS = 250L
         private const val WAKE_LOCK_TAG = "SnoreWatch::MonitoringWakeLock"
+        private const val CLIPS_DIR_NAME = "snore_clips"
+        private const val MAX_SAVED_CLIPS = 25
 
         fun startMonitoring(context: Context) {
             val intent = Intent(context, SnoreMonitorService::class.java).apply {
@@ -140,13 +143,34 @@ class SnoreMonitorService : Service() {
                     val evalNowMs = System.currentTimeMillis()
                     val evaluation = alertEngine.evaluate(
                         label = sample.label,
+                        confidence = sample.confidence,
                         isSnoring = sample.isSnoring,
                         isUnknown = sample.isUnknown,
                         nowMs = evalNowMs,
                         config = config,
                     )
 
+                    var savedClipPath: String? = null
+                    var savedClipDurationSeconds = 0
+
                     if (evaluation.shouldTriggerAlert) {
+                        // Snapshot and save the sampled audio window BEFORE playing the alert sound
+                        // so the saved recording captures clean snoring audio without the alert tone.
+                        val clipFile = File(
+                            File(filesDir, CLIPS_DIR_NAME),
+                            "snore_alert_${evalNowMs}.wav",
+                        )
+                        val recordedSeconds = yamnetClassifier.saveRecentAudioToWav(
+                            windowSeconds = config.timeWindowSeconds,
+                            outputFile = clipFile,
+                        )
+                        if (recordedSeconds > 0) {
+                            savedClipPath = clipFile.absolutePath
+                            savedClipDurationSeconds = recordedSeconds
+                            pruneOldClips(File(filesDir, CLIPS_DIR_NAME))
+                        }
+                        yamnetClassifier.clearAudioBuffer()
+
                         notifier.triggerSnoreAlert(
                             consecutiveSnores = config.consecutiveSnoresRequired,
                             windowSeconds = config.timeWindowSeconds,
@@ -165,6 +189,8 @@ class SnoreMonitorService : Service() {
                         triggeredAlert = evaluation.shouldTriggerAlert,
                         cooldownRemainingMs = evaluation.cooldownRemainingMs,
                         timestampMs = evalNowMs,
+                        audioFilePath = savedClipPath,
+                        audioDurationSeconds = savedClipDurationSeconds,
                     )
 
                     if (evaluation.inCooldown) {
@@ -232,6 +258,19 @@ class SnoreMonitorService : Service() {
         alertEngine.reset()
         if (!preserveError) {
             SnoreMonitorStateHolder.onMonitoringStopped()
+        }
+    }
+
+    private fun pruneOldClips(clipsDir: File) {
+        try {
+            val files = clipsDir.listFiles { file -> file.isFile && file.extension == "wav" }
+                ?.sortedByDescending { it.lastModified() }
+                .orEmpty()
+            if (files.size > MAX_SAVED_CLIPS) {
+                files.drop(MAX_SAVED_CLIPS).forEach { it.delete() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to prune old snore clip files", e)
         }
     }
 

@@ -82,11 +82,13 @@ object SnoreMonitorStateHolder {
         triggeredAlert: Boolean,
         cooldownRemainingMs: Long,
         timestampMs: Long,
+        audioFilePath: String? = null,
+        audioDurationSeconds: Int = 0,
     ) {
         _state.update { current ->
             val updatedWave = (current.waveformHistory.drop(1) + audioLevel.coerceIn(0.06f, 1f))
 
-            // Only log snoring sounds when a new snore event is detected and logging is enabled.
+            // Only log snoring sounds when a new valid snore event is detected and logging is enabled.
             val updatedLog = if (isNewSnoreEvent && current.isLoggingEnabled) {
                 val entry = DetectedSound(
                     id = nextEventId++,
@@ -96,6 +98,8 @@ object SnoreMonitorStateHolder {
                     isUnknown = false,
                     timestampMs = timestampMs,
                     triggeredAlert = triggeredAlert,
+                    audioFilePath = if (triggeredAlert) audioFilePath else null,
+                    audioDurationSeconds = if (triggeredAlert) audioDurationSeconds else 0,
                 )
                 (listOf(entry) + current.recentDetections).take(MAX_LOG_ENTRIES)
             } else {
@@ -130,6 +134,16 @@ object SnoreMonitorStateHolder {
                 totalSnoresDetected = current.totalSnoresDetected + if (isNewSnoreEvent) 1 else 0,
                 totalAlertsTriggered = current.totalAlertsTriggered + if (triggeredAlert) 1 else 0,
                 lastAlertTimestampMs = if (triggeredAlert) timestampMs else current.lastAlertTimestampMs,
+                lastAlertAudioPath = if (triggeredAlert && audioFilePath != null) {
+                    audioFilePath
+                } else {
+                    current.lastAlertAudioPath
+                },
+                lastAlertAudioDurationSeconds = if (triggeredAlert && audioFilePath != null) {
+                    audioDurationSeconds
+                } else {
+                    current.lastAlertAudioDurationSeconds
+                },
                 recentDetections = updatedLog,
                 errorMessage = null,
             )
@@ -164,6 +178,12 @@ object SnoreMonitorStateHolder {
     }
 
     fun clearRecentDetections() {
-        _state.update { it.copy(recentDetections = emptyList()) }
+        _state.update {
+            it.copy(
+                recentDetections = emptyList(),
+                lastAlertAudioPath = null,
+                lastAlertAudioDurationSeconds = 0,
+            )
+        }
     }
 }
