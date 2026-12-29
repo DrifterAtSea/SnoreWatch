@@ -7,6 +7,7 @@ import org.tensorflow.lite.support.audio.TensorAudio
 import org.tensorflow.lite.task.audio.classifier.AudioClassifier
 import org.tensorflow.lite.task.core.BaseOptions
 import java.io.File
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 /**
@@ -23,6 +24,39 @@ class YamnetAudioClassifier(private val context: Context) {
         private const val SCORE_THRESHOLD = 0.25f
         private const val NUM_THREADS = 2
         private const val DEFAULT_SAMPLE_RATE = 16_000
+        private const val MIN_DBFS = -60.0
+        private const val MAX_DBFS = 0.0
+
+        /**
+         * Maps normalized PCM float samples ([-1.0, 1.0]) to a 1%..100% sound level using a
+         * logarithmic dBFS scale where 1% corresponds to the lowest measurable level (-60 dBFS
+         * or quieter) and 100% corresponds to maximum full-scale digital level (0 dBFS).
+         */
+        fun computeSoundLevelPercent(
+            samples: FloatArray,
+            startIndex: Int = 0,
+            count: Int = samples.size - startIndex,
+        ): Float {
+            if (samples.isEmpty() || count <= 0) return 1f
+            val safeStart = startIndex.coerceIn(0, samples.size)
+            val safeEnd = (safeStart + count).coerceAtMost(samples.size)
+            val sampleCount = safeEnd - safeStart
+            if (sampleCount <= 0) return 1f
+
+            var sumSq = 0.0
+            var i = safeStart
+            while (i < safeEnd) {
+                val sample = samples[i].toDouble()
+                sumSq += sample * sample
+                i++
+            }
+            val rms = sqrt(sumSq / sampleCount)
+            if (rms <= 1e-6) return 1f
+
+            val dbfs = (20.0 * log10(rms)).coerceIn(MIN_DBFS, MAX_DBFS)
+            val normalized = ((dbfs - MIN_DBFS) / (MAX_DBFS - MIN_DBFS)).coerceIn(0.0, 1.0)
+            return (1.0 + normalized * 99.0).toFloat().coerceIn(1f, 100f)
+        }
     }
 
     data class ClassificationSample(
@@ -32,6 +66,7 @@ class YamnetAudioClassifier(private val context: Context) {
         val isUnknown: Boolean,
         val secondary: List<Pair<String, Float>>,
         val audioLevel: Float,
+        val soundLevelPercent: Float,
     )
 
     private var classifier: AudioClassifier? = null
@@ -89,7 +124,7 @@ class YamnetAudioClassifier(private val context: Context) {
 
         val loadedValues = activeTensor.load(activeRecorder)
         val bufferSamples = readTensorSamples(activeTensor)
-        if (loadedValues > 0 && bufferSamples.isNotEmpty()) {
+        val soundLevelPercent = if (loadedValues > 0 && bufferSamples.isNotEmpty()) {
             val newSampleCount = loadedValues.coerceAtMost(bufferSamples.size)
             val startIndex = bufferSamples.size - newSampleCount
             audioRingBuffer?.appendFloatSamples(
@@ -97,9 +132,16 @@ class YamnetAudioClassifier(private val context: Context) {
                 startIndex = startIndex,
                 count = newSampleCount,
             )
+            computeSoundLevelPercent(
+                samples = bufferSamples,
+                startIndex = startIndex,
+                count = newSampleCount,
+            )
+        } else {
+            computeSoundLevelPercent(bufferSamples)
         }
 
-        val audioLevel = computeNormalizedRms(bufferSamples)
+        val audioLevel = (soundLevelPercent / 100f).coerceIn(0.06f, 1f)
 
         val outputs = activeClassifier.classify(activeTensor)
         val categories = outputs
@@ -117,6 +159,7 @@ class YamnetAudioClassifier(private val context: Context) {
                 isUnknown = true,
                 secondary = emptyList(),
                 audioLevel = audioLevel,
+                soundLevelPercent = soundLevelPercent,
             )
         }
 
@@ -134,6 +177,7 @@ class YamnetAudioClassifier(private val context: Context) {
                 isUnknown = true,
                 secondary = emptyList(),
                 audioLevel = audioLevel,
+                soundLevelPercent = soundLevelPercent,
             )
         }
 
@@ -148,6 +192,7 @@ class YamnetAudioClassifier(private val context: Context) {
             isUnknown = false,
             secondary = secondary,
             audioLevel = audioLevel,
+            soundLevelPercent = soundLevelPercent,
         )
     }
 
@@ -223,22 +268,5 @@ class YamnetAudioClassifier(private val context: Context) {
         } catch (e: Exception) {
             FloatArray(0)
         }
-    }
-
-    private fun computeNormalizedRms(samples: FloatArray): Float {
-        if (samples.isEmpty()) return 0.05f
-        var sumSq = 0.0
-        val step = (samples.size / 512).coerceAtLeast(1)
-        var count = 0
-        var i = 0
-        while (i < samples.size) {
-            val sample = samples[i].toDouble()
-            sumSq += sample * sample
-            count++
-            i += step
-        }
-        val rms = sqrt(sumSq / count.coerceAtLeast(1)).toFloat()
-        // Boost subtle room audio into an expressive 0.06..1.0 visual range
-        return (rms * 6.5f).coerceIn(0.06f, 1f)
     }
 }

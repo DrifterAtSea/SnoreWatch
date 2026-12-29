@@ -19,6 +19,8 @@ class MonitorSettingsRepository(private val context: Context) {
         val CONSECUTIVE_SNORES = intPreferencesKey("consecutive_snores_required")
         val TIME_WINDOW_SECONDS = intPreferencesKey("time_window_seconds")
         val MIN_SNORE_CONFIDENCE_PERCENT = intPreferencesKey("min_snore_confidence_percent")
+        val MIN_SOUND_LEVEL_PERCENT = intPreferencesKey("min_sound_level_percent")
+        val ALERT_VOLUME_PERCENT = intPreferencesKey("alert_volume_percent")
         val LOGGING_ENABLED = booleanPreferencesKey("logging_enabled")
     }
 
@@ -30,6 +32,10 @@ class MonitorSettingsRepository(private val context: Context) {
                 ?: SnoreMonitorDefaults.DEFAULT_TIME_WINDOW_SECONDS,
             minSnoreConfidencePercent = prefs[Keys.MIN_SNORE_CONFIDENCE_PERCENT]
                 ?: SnoreMonitorDefaults.DEFAULT_SNORE_CONFIDENCE_PERCENT,
+            minSoundLevelPercent = prefs[Keys.MIN_SOUND_LEVEL_PERCENT]
+                ?: SnoreMonitorDefaults.DEFAULT_SOUND_LEVEL_PERCENT,
+            alertVolumePercent = prefs[Keys.ALERT_VOLUME_PERCENT]
+                ?: SnoreMonitorDefaults.DEFAULT_ALERT_VOLUME_PERCENT,
         ).clamped()
     }
 
@@ -64,6 +70,26 @@ class MonitorSettingsRepository(private val context: Context) {
         )
         context.snoreSettingsDataStore.edit { prefs ->
             prefs[Keys.MIN_SNORE_CONFIDENCE_PERCENT] = clamped
+        }
+    }
+
+    suspend fun updateMinSoundLevelPercent(percent: Int) {
+        val clamped = percent.coerceIn(
+            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+        )
+        context.snoreSettingsDataStore.edit { prefs ->
+            prefs[Keys.MIN_SOUND_LEVEL_PERCENT] = clamped
+        }
+    }
+
+    suspend fun updateAlertVolumePercent(percent: Int) {
+        val clamped = percent.coerceIn(
+            SnoreMonitorDefaults.MIN_ALERT_VOLUME_PERCENT,
+            SnoreMonitorDefaults.MAX_ALERT_VOLUME_PERCENT,
+        )
+        context.snoreSettingsDataStore.edit { prefs ->
+            prefs[Keys.ALERT_VOLUME_PERCENT] = clamped
         }
     }
 

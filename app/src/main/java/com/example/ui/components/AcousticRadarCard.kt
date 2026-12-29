@@ -78,12 +78,19 @@ fun AcousticRadarCard(
     uiState: MonitorUiState,
     modifier: Modifier = Modifier,
 ) {
+    val meetsConfidence = uiState.currentConfidence >= uiState.config.minSnoreConfidence
+    val meetsSoundLevel = uiState.currentSoundLevelPercent >= uiState.config.minSoundLevelPercent
     val isValidSnoring = uiState.isMonitoring &&
         uiState.currentIsSnoring &&
-        uiState.currentConfidence >= uiState.config.minSnoreConfidence
-    val isSubThresholdSnoring = uiState.isMonitoring &&
+        meetsConfidence &&
+        meetsSoundLevel
+    val isSubThresholdConfidence = uiState.isMonitoring &&
         uiState.currentIsSnoring &&
-        !isValidSnoring
+        !meetsConfidence
+    val isSubThresholdSoundLevel = uiState.isMonitoring &&
+        uiState.currentIsSnoring &&
+        meetsConfidence &&
+        !meetsSoundLevel
     val isCooldown = uiState.phase == MonitorPhase.COOLDOWN
 
     val accentColor by animateColorAsState(
@@ -326,13 +333,44 @@ fun AcousticRadarCard(
                                 )
                             }
                         }
-                        if (isSubThresholdSnoring) {
+                        if (uiState.currentSoundLevelPercent > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Text(
+                                    text = "Level ${uiState.currentSoundLevelPercent}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (meetsSoundLevel) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .testTag("live_sound_level_text"),
+                                )
+                            }
+                        }
+                        if (isSubThresholdConfidence) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
                             ) {
                                 Text(
-                                    text = "Below ${uiState.config.minSnoreConfidencePercent}% threshold",
+                                    text = "Below ${uiState.config.minSnoreConfidencePercent}% confidence",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        } else if (isSubThresholdSoundLevel) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            ) {
+                                Text(
+                                    text = "Below ${uiState.config.minSoundLevelPercent}% sound level",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

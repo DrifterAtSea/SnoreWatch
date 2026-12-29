@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.monitor.SnoreAlertController
 import com.example.monitor.SnoreMonitorViewModel
 import com.example.ui.SnoreWatchScreen
 import com.example.ui.theme.SnoreWatchTheme
@@ -45,6 +47,16 @@ class MainActivity : ComponentActivity() {
             SnoreWatchTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val playingAudioPath by viewModel.playingAudioPath.collectAsStateWithLifecycle()
+                val isAlertActive by SnoreAlertController.isAlertActive.collectAsStateWithLifecycle()
+
+                LaunchedEffect(isAlertActive) {
+                    if (isAlertActive) {
+                        val intent = Intent(this@MainActivity, AlertActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        }
+                        startActivity(intent)
+                    }
+                }
 
                 var hasAudioPermission by remember {
                     mutableStateOf(checkAudioPermission())
@@ -135,6 +147,8 @@ class MainActivity : ComponentActivity() {
                     onConsecutiveSnoresChanged = { viewModel.updateConsecutiveSnores(it) },
                     onTimeWindowChanged = { viewModel.updateTimeWindowSeconds(it) },
                     onMinSnoreConfidenceChanged = { viewModel.updateMinSnoreConfidencePercent(it) },
+                    onMinSoundLevelChanged = { viewModel.updateMinSoundLevelPercent(it) },
+                    onAlertVolumeChanged = { viewModel.updateAlertVolumePercent(it) },
                     onToggleLoggingClick = { viewModel.toggleLoggingEnabled() },
                     onTogglePlayClip = { viewModel.togglePlayClip(it) },
                     onClearLogClick = { viewModel.clearRecentDetections() },

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,27 +53,69 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@Composable
-fun DetectionLogSection(
+/**
+ * Emits the Detection Log header card plus EVERY retained detection entry lazily into the parent
+ * LazyColumn so unlimited log entries render smoothly without truncation and counters always
+ * match the exact number of items in the list.
+ */
+fun LazyListScope.detectionLogItems(
     detections: List<DetectedSound>,
     isLoggingEnabled: Boolean,
-    totalSnores: Int,
-    totalAlerts: Int,
     playingAudioPath: String?,
     lastAlertAudioPath: String?,
     lastAlertAudioDurationSeconds: Int,
     onToggleLogging: () -> Unit,
     onTogglePlayClip: (String) -> Unit,
     onClearLog: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-    val visibleDetections = remember(detections) { detections.take(30) }
-    val showStandaloneLastClip = remember(visibleDetections, lastAlertAudioPath) {
-        !lastAlertAudioPath.isNullOrBlank() &&
-            visibleDetections.none { it.audioFilePath == lastAlertAudioPath }
+    val totalLoggedSnores = detections.size
+    val totalLoggedAlerts = detections.count { it.triggeredAlert }
+    val showStandaloneLastClip = !lastAlertAudioPath.isNullOrBlank() &&
+        detections.none { it.audioFilePath == lastAlertAudioPath }
+
+    item(key = "detection_log_header") {
+        DetectionLogHeaderCard(
+            hasEntries = detections.isNotEmpty(),
+            isLoggingEnabled = isLoggingEnabled,
+            totalSnores = totalLoggedSnores,
+            totalAlerts = totalLoggedAlerts,
+            playingAudioPath = playingAudioPath,
+            standaloneLastClipPath = if (showStandaloneLastClip) lastAlertAudioPath else null,
+            standaloneLastClipDurationSeconds = lastAlertAudioDurationSeconds,
+            onToggleLogging = onToggleLogging,
+            onTogglePlayClip = onTogglePlayClip,
+            onClearLog = onClearLog,
+        )
     }
 
+    if (detections.isNotEmpty()) {
+        items(
+            items = detections,
+            key = { sound -> "log_entry_${sound.id}" },
+        ) { sound ->
+            DetectionLogEntryCard(
+                sound = sound,
+                playingAudioPath = playingAudioPath,
+                onTogglePlayClip = onTogglePlayClip,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetectionLogHeaderCard(
+    hasEntries: Boolean,
+    isLoggingEnabled: Boolean,
+    totalSnores: Int,
+    totalAlerts: Int,
+    playingAudioPath: String?,
+    standaloneLastClipPath: String?,
+    standaloneLastClipDurationSeconds: Int,
+    onToggleLogging: () -> Unit,
+    onTogglePlayClip: (String) -> Unit,
+    onClearLog: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -111,11 +155,7 @@ fun DetectionLogSection(
                     )
                 }
 
-                if (detections.isNotEmpty() ||
-                    !lastAlertAudioPath.isNullOrBlank() ||
-                    totalSnores > 0 ||
-                    totalAlerts > 0
-                ) {
+                if (hasEntries || !standaloneLastClipPath.isNullOrBlank()) {
                     TextButton(
                         onClick = onClearLog,
                         modifier = Modifier
@@ -196,7 +236,7 @@ fun DetectionLogSection(
                 }
             }
 
-            // Session summary metric strip
+            // Session summary metric strip (strictly synced to retained list items)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -205,25 +245,29 @@ fun DetectionLogSection(
                     label = stringResource(R.string.total_snores_label),
                     value = totalSnores.toString(),
                     accent = totalSnores > 0,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("log_total_snores_stat"),
                 )
                 SessionStatPill(
                     label = stringResource(R.string.alerts_triggered_label),
                     value = totalAlerts.toString(),
                     accent = totalAlerts > 0,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("log_total_alerts_stat"),
                 )
             }
 
-            if (showStandaloneLastClip && lastAlertAudioPath != null) {
+            if (!standaloneLastClipPath.isNullOrBlank()) {
                 RecordedAlertAudioBar(
-                    durationSeconds = lastAlertAudioDurationSeconds,
-                    isPlaying = playingAudioPath == lastAlertAudioPath,
-                    onTogglePlay = { onTogglePlayClip(lastAlertAudioPath) },
+                    durationSeconds = standaloneLastClipDurationSeconds,
+                    isPlaying = playingAudioPath == standaloneLastClipPath,
+                    onTogglePlay = { onTogglePlayClip(standaloneLastClipPath) },
                 )
             }
 
-            if (visibleDetections.isEmpty()) {
+            if (!hasEntries) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -258,25 +302,37 @@ fun DetectionLogSection(
                         textAlign = TextAlign.Center,
                     )
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    visibleDetections.forEach { sound ->
-                        // Place the Play button directly above the snore that triggered the notification.
-                        if (sound.triggeredAlert && !sound.audioFilePath.isNullOrBlank()) {
-                            RecordedAlertAudioBar(
-                                durationSeconds = sound.audioDurationSeconds,
-                                isPlaying = playingAudioPath == sound.audioFilePath,
-                                onTogglePlay = { onTogglePlayClip(sound.audioFilePath) },
-                            )
-                        }
-                        SnoreLogRow(
-                            sound = sound,
-                            formattedTime = timeFormatter.format(Date(sound.timestampMs)),
-                        )
-                    }
-                }
             }
         }
+    }
+}
+
+@Composable
+private fun DetectionLogEntryCard(
+    sound: DetectedSound,
+    playingAudioPath: String?,
+    onTogglePlayClip: (String) -> Unit,
+) {
+    val formattedTime = remember(sound.timestampMs) {
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sound.timestampMs))
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Place the Play button directly above the snore/breath that triggered the notification.
+        if (sound.triggeredAlert && !sound.audioFilePath.isNullOrBlank()) {
+            RecordedAlertAudioBar(
+                durationSeconds = sound.audioDurationSeconds,
+                isPlaying = playingAudioPath == sound.audioFilePath,
+                onTogglePlay = { onTogglePlayClip(sound.audioFilePath) },
+            )
+        }
+        SnoreLogRow(
+            sound = sound,
+            formattedTime = formattedTime,
+        )
     }
 }
 
@@ -418,18 +474,24 @@ private fun SnoreLogRow(
     val containerColor = if (sound.triggeredAlert) {
         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
     } else {
-        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val borderColor = if (sound.triggeredAlert) {
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -475,8 +537,14 @@ private fun SnoreLogRow(
                         }
                     }
                 }
+                val metricsText = buildString {
+                    append("${(sound.confidence * 100f).roundToInt()}% confidence")
+                    sound.averageSoundLevelPercent?.let { avgLevel ->
+                        append(" · Avg level $avgLevel%")
+                    }
+                }
                 Text(
-                    text = "${(sound.confidence * 100f).roundToInt()}% YAMNet confidence",
+                    text = metricsText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

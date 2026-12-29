@@ -13,6 +13,14 @@ object SnoreMonitorDefaults {
     const val MAX_SNORE_CONFIDENCE_PERCENT = 100
     const val DEFAULT_SNORE_CONFIDENCE_PERCENT = 80
 
+    const val MIN_SOUND_LEVEL_PERCENT = 1
+    const val MAX_SOUND_LEVEL_PERCENT = 100
+    const val DEFAULT_SOUND_LEVEL_PERCENT = 50
+
+    const val MIN_ALERT_VOLUME_PERCENT = 1
+    const val MAX_ALERT_VOLUME_PERCENT = 100
+    const val DEFAULT_ALERT_VOLUME_PERCENT = 80
+
     const val COOLDOWN_DURATION_MS = 10_000L
     const val UNKNOWN_SOUND_LABEL = "Unknown sound"
 }
@@ -28,6 +36,8 @@ data class MonitorConfig(
     val consecutiveSnoresRequired: Int = SnoreMonitorDefaults.DEFAULT_CONSECUTIVE_SNORES,
     val timeWindowSeconds: Int = SnoreMonitorDefaults.DEFAULT_TIME_WINDOW_SECONDS,
     val minSnoreConfidencePercent: Int = SnoreMonitorDefaults.DEFAULT_SNORE_CONFIDENCE_PERCENT,
+    val minSoundLevelPercent: Int = SnoreMonitorDefaults.DEFAULT_SOUND_LEVEL_PERCENT,
+    val alertVolumePercent: Int = SnoreMonitorDefaults.DEFAULT_ALERT_VOLUME_PERCENT,
 ) {
     val minSnoreConfidence: Float
         get() = minSnoreConfidencePercent / 100f
@@ -45,6 +55,14 @@ data class MonitorConfig(
             SnoreMonitorDefaults.MIN_SNORE_CONFIDENCE_PERCENT,
             SnoreMonitorDefaults.MAX_SNORE_CONFIDENCE_PERCENT,
         ),
+        minSoundLevelPercent = minSoundLevelPercent.coerceIn(
+            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+        ),
+        alertVolumePercent = alertVolumePercent.coerceIn(
+            SnoreMonitorDefaults.MIN_ALERT_VOLUME_PERCENT,
+            SnoreMonitorDefaults.MAX_ALERT_VOLUME_PERCENT,
+        ),
     )
 }
 
@@ -58,6 +76,7 @@ data class DetectedSound(
     val triggeredAlert: Boolean = false,
     val audioFilePath: String? = null,
     val audioDurationSeconds: Int = 0,
+    val averageSoundLevelPercent: Int? = null,
 )
 
 data class MonitorUiState(
@@ -68,6 +87,7 @@ data class MonitorUiState(
     val config: MonitorConfig = MonitorConfig(),
     val currentClassification: String = "",
     val currentConfidence: Float = 0f,
+    val currentSoundLevelPercent: Int = 0,
     val currentIsSnoring: Boolean = false,
     val currentIsUnknown: Boolean = false,
     val secondaryDetections: List<Pair<String, Float>> = emptyList(),

@@ -1,19 +1,20 @@
 package com.example.monitor
 
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
- * Pure Kotlin state machine that tracks distinct consecutive valid snore/breathing events
+ * Pure Kotlin state machine that tracks distinct consecutive valid snore/breathing episodes
  * within a rolling time window and enforces a strict post-alert cooldown period.
  *
- * A snoring or breathing classification is only valid when its confidence meets or exceeds
- * [MonitorConfig.minSnoreConfidence] (default 80%). If a distinct snore or breathing sound is
- * detected below this threshold, or if a non-target active sound occurs, the consecutive
- * counter resets to zero.
+ * Each detected snoring or breathing episode accumulates frame sound levels (1%..100%) strictly
+ * during the active snoring/breathing period (excluding quiet pauses between events). When the
+ * episode completes (or reaches [continuousSnorePeriodMs]), it is valid if and only if:
+ * 1. Its peak YAMNet confidence meets or exceeds [MonitorConfig.minSnoreConfidence] (default 80%).
+ * 2. Its average sound level during the episode meets or exceeds [MonitorConfig.minSoundLevelPercent] (default 50%).
  *
- * Rising-edge + refractory deduplication ensures a single physical sound spanning multiple
- * overlapping YAMNet inference buffers (including its trailing decay tail) is counted
- * exactly once and does not self-reset.
+ * If a distinct snoring/breathing episode fails either condition, or if a non-target active sound
+ * occurs, the consecutive counter resets to zero.
  */
 class SnoreAlertEngine(
     private val cooldownDurationMs: Long = SnoreMonitorDefaults.COOLDOWN_DURATION_MS,
@@ -31,11 +32,35 @@ class SnoreAlertEngine(
         val currentStreak: Int,
         val shouldTriggerAlert: Boolean,
         val isNewSnoreEvent: Boolean,
+        val eventLabel: String = "",
+        val eventConfidence: Float = 0f,
+        val eventAverageSoundLevelPercent: Int? = null,
+        val eventTimestampMs: Long = 0L,
+        val activeEpisodeAverageSoundLevelPercent: Int? = null,
     )
+
+    private data class ActiveEpisode(
+        val startMs: Long,
+        var lastFrameMs: Long,
+        var label: String,
+        var peakConfidence: Float,
+        var soundLevelSum: Double,
+        var soundLevelCount: Int,
+    ) {
+        val averageSoundLevelPercent: Int
+            get() = if (soundLevelCount <= 0) {
+                SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT
+            } else {
+                (soundLevelSum / soundLevelCount).roundToInt().coerceIn(
+                    SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+                    SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+                )
+            }
+    }
 
     private val snoreTimestamps = ArrayDeque<Long>()
     private var cooldownUntilMs: Long = 0L
-    private var inActiveValidSnore: Boolean = false
+    private var activeEpisode: ActiveEpisode? = null
     private var lastValidSnoreCountedMs: Long = Long.MIN_VALUE
 
     fun evaluate(
@@ -43,13 +68,18 @@ class SnoreAlertEngine(
         confidence: Float,
         isSnoring: Boolean,
         isUnknown: Boolean,
+        soundLevelPercent: Float,
         nowMs: Long,
         config: MonitorConfig,
     ): EvaluationResult {
         val safeConfig = config.clamped()
+        val clampedLevel = soundLevelPercent.coerceIn(
+            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT.toFloat(),
+            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT.toFloat(),
+        )
 
         if (nowMs < cooldownUntilMs) {
-            inActiveValidSnore = false
+            activeEpisode = null
             return EvaluationResult(
                 inCooldown = true,
                 cooldownRemainingMs = cooldownUntilMs - nowMs,
@@ -63,69 +93,46 @@ class SnoreAlertEngine(
         pruneExpired(nowMs, windowMs)
 
         if (isSnoring) {
-            val elapsedSinceLastValid = if (lastValidSnoreCountedMs == Long.MIN_VALUE) {
-                Long.MAX_VALUE
-            } else {
-                nowMs - lastValidSnoreCountedMs
-            }
-
-            val meetsThreshold = confidence >= safeConfig.minSnoreConfidence
-
-            if (!meetsThreshold) {
-                // Allow the trailing decay frame(s) of a valid snore that was just counted
-                // to pass without self-resetting that snore.
-                if (inActiveValidSnore && elapsedSinceLastValid < minSnoreSeparationMs) {
-                    return EvaluationResult(
-                        inCooldown = false,
-                        cooldownRemainingMs = 0L,
-                        currentStreak = snoreTimestamps.size,
-                        shouldTriggerAlert = false,
-                        isNewSnoreEvent = false,
-                    )
-                }
-
-                // Any distinct snore detected below the confidence threshold resets the streak to 0.
-                inActiveValidSnore = false
-                snoreTimestamps.clear()
-                return EvaluationResult(
-                    inCooldown = false,
-                    cooldownRemainingMs = 0L,
-                    currentStreak = 0,
-                    shouldTriggerAlert = false,
-                    isNewSnoreEvent = false,
+            val currentEpisode = activeEpisode
+            if (currentEpisode == null) {
+                val created = ActiveEpisode(
+                    startMs = nowMs,
+                    lastFrameMs = nowMs,
+                    label = label,
+                    peakConfidence = confidence,
+                    soundLevelSum = clampedLevel.toDouble(),
+                    soundLevelCount = 1,
                 )
-            }
-
-            val isNewSnore = (!inActiveValidSnore && elapsedSinceLastValid >= minSnoreSeparationMs) ||
-                (inActiveValidSnore && elapsedSinceLastValid >= continuousSnorePeriodMs)
-
-            inActiveValidSnore = true
-
-            if (!isNewSnore) {
-                // Ongoing frame of the same valid snore — do not double-count
+                activeEpisode = created
                 return EvaluationResult(
                     inCooldown = false,
                     cooldownRemainingMs = 0L,
                     currentStreak = snoreTimestamps.size,
                     shouldTriggerAlert = false,
                     isNewSnoreEvent = false,
+                    activeEpisodeAverageSoundLevelPercent = created.averageSoundLevelPercent,
                 )
             }
 
-            lastValidSnoreCountedMs = nowMs
-            snoreTimestamps.addLast(nowMs)
+            // Continue accumulating frames strictly within this active snore/breathing period
+            if (confidence >= currentEpisode.peakConfidence) {
+                currentEpisode.peakConfidence = confidence
+                currentEpisode.label = label
+            }
+            currentEpisode.lastFrameMs = nowMs
+            currentEpisode.soundLevelSum += clampedLevel.toDouble()
+            currentEpisode.soundLevelCount += 1
 
-            if (snoreTimestamps.size >= safeConfig.consecutiveSnoresRequired) {
-                snoreTimestamps.clear()
-                inActiveValidSnore = false
-                lastValidSnoreCountedMs = Long.MIN_VALUE
-                cooldownUntilMs = nowMs + cooldownDurationMs
-                return EvaluationResult(
-                    inCooldown = true,
-                    cooldownRemainingMs = cooldownDurationMs,
-                    currentStreak = 0,
-                    shouldTriggerAlert = true,
-                    isNewSnoreEvent = true,
+            // If continuous snoring/breathing spans a full continuous period, finalize it now
+            // so sustained events still count and trigger alerts without waiting for silence.
+            if ((nowMs - currentEpisode.startMs) >= continuousSnorePeriodMs) {
+                activeEpisode = null
+                return finalizeEpisode(
+                    episode = currentEpisode,
+                    nowMs = nowMs,
+                    windowMs = windowMs,
+                    config = safeConfig,
+                    endedByInterruptingSound = false,
                 )
             }
 
@@ -134,15 +141,28 @@ class SnoreAlertEngine(
                 cooldownRemainingMs = 0L,
                 currentStreak = snoreTimestamps.size,
                 shouldTriggerAlert = false,
-                isNewSnoreEvent = true,
+                isNewSnoreEvent = false,
+                activeEpisodeAverageSoundLevelPercent = currentEpisode.averageSoundLevelPercent,
             )
         }
 
-        inActiveValidSnore = false
+        // Non-snoring frame (quiet period or other sound).
+        val interruptingSound = !isPassivePause(label, isUnknown)
+        val finishedEpisode = activeEpisode
+        if (finishedEpisode != null) {
+            activeEpisode = null
+            return finalizeEpisode(
+                episode = finishedEpisode,
+                nowMs = nowMs,
+                windowMs = windowMs,
+                config = safeConfig,
+                endedByInterruptingSound = interruptingSound,
+            )
+        }
 
-        // Preserve streak during natural quiet breathing pauses between snores,
+        // Preserve streak during quiet pauses between snores/breaths,
         // while resetting if another distinct recognized sound interrupts.
-        if (!isPassivePause(label, isUnknown)) {
+        if (interruptingSound) {
             snoreTimestamps.clear()
         }
 
@@ -155,6 +175,99 @@ class SnoreAlertEngine(
         )
     }
 
+    private fun finalizeEpisode(
+        episode: ActiveEpisode,
+        nowMs: Long,
+        windowMs: Long,
+        config: MonitorConfig,
+        endedByInterruptingSound: Boolean,
+    ): EvaluationResult {
+        val elapsedFromLastValidStart = if (lastValidSnoreCountedMs == Long.MIN_VALUE) {
+            Long.MAX_VALUE
+        } else {
+            episode.startMs - lastValidSnoreCountedMs
+        }
+        val elapsedFromLastValidEnd = if (lastValidSnoreCountedMs == Long.MIN_VALUE) {
+            Long.MAX_VALUE
+        } else {
+            episode.lastFrameMs - lastValidSnoreCountedMs
+        }
+
+        // Ignore a brief stutter/echo immediately after a just-counted valid snore/breath
+        // without double-counting or self-resetting.
+        val isRefractoryEcho = elapsedFromLastValidStart < minSnoreSeparationMs &&
+            elapsedFromLastValidEnd < continuousSnorePeriodMs
+        if (isRefractoryEcho) {
+            if (endedByInterruptingSound) {
+                snoreTimestamps.clear()
+            }
+            return EvaluationResult(
+                inCooldown = false,
+                cooldownRemainingMs = 0L,
+                currentStreak = snoreTimestamps.size,
+                shouldTriggerAlert = false,
+                isNewSnoreEvent = false,
+            )
+        }
+
+        val averageLevelPercent = episode.averageSoundLevelPercent
+        val confidenceMet = episode.peakConfidence >= config.minSnoreConfidence
+        val soundLevelMet = averageLevelPercent >= config.minSoundLevelPercent
+
+        if (!confidenceMet || !soundLevelMet) {
+            // A distinct snore/breathing episode below either confidence or average sound level
+            // threshold is not valid and resets the consecutive counter to 0.
+            snoreTimestamps.clear()
+            return EvaluationResult(
+                inCooldown = false,
+                cooldownRemainingMs = 0L,
+                currentStreak = 0,
+                shouldTriggerAlert = false,
+                isNewSnoreEvent = false,
+            )
+        }
+
+        // Prune older events relative to when this valid episode actually occurred
+        pruneExpired(episode.lastFrameMs, windowMs)
+        lastValidSnoreCountedMs = episode.lastFrameMs
+        snoreTimestamps.addLast(episode.lastFrameMs)
+
+        if (snoreTimestamps.size >= config.consecutiveSnoresRequired) {
+            snoreTimestamps.clear()
+            lastValidSnoreCountedMs = Long.MIN_VALUE
+            cooldownUntilMs = nowMs + cooldownDurationMs
+            return EvaluationResult(
+                inCooldown = true,
+                cooldownRemainingMs = cooldownDurationMs,
+                currentStreak = 0,
+                shouldTriggerAlert = true,
+                isNewSnoreEvent = true,
+                eventLabel = episode.label,
+                eventConfidence = episode.peakConfidence,
+                eventAverageSoundLevelPercent = averageLevelPercent,
+                eventTimestampMs = episode.lastFrameMs,
+            )
+        }
+
+        // If a distinct non-target sound immediately ended this valid episode, count/log the
+        // episode that just completed and then clear the streak for the interrupting sound.
+        if (endedByInterruptingSound) {
+            snoreTimestamps.clear()
+        }
+
+        return EvaluationResult(
+            inCooldown = false,
+            cooldownRemainingMs = 0L,
+            currentStreak = snoreTimestamps.size,
+            shouldTriggerAlert = false,
+            isNewSnoreEvent = true,
+            eventLabel = episode.label,
+            eventConfidence = episode.peakConfidence,
+            eventAverageSoundLevelPercent = averageLevelPercent,
+            eventTimestampMs = episode.lastFrameMs,
+        )
+    }
+
     fun cooldownRemainingMs(nowMs: Long): Long = (cooldownUntilMs - nowMs).coerceAtLeast(0L)
 
     fun cooldownRemainingSeconds(nowMs: Long): Int {
@@ -164,15 +277,22 @@ class SnoreAlertEngine(
 
     fun isInCooldown(nowMs: Long): Boolean = nowMs < cooldownUntilMs
 
+    fun startCooldown(nowMs: Long) {
+        snoreTimestamps.clear()
+        activeEpisode = null
+        lastValidSnoreCountedMs = Long.MIN_VALUE
+        cooldownUntilMs = nowMs + cooldownDurationMs
+    }
+
     fun reset() {
         snoreTimestamps.clear()
         cooldownUntilMs = 0L
-        inActiveValidSnore = false
+        activeEpisode = null
         lastValidSnoreCountedMs = Long.MIN_VALUE
     }
 
-    private fun pruneExpired(nowMs: Long, windowMs: Long) {
-        while (snoreTimestamps.isNotEmpty() && (nowMs - snoreTimestamps.first()) > windowMs) {
+    private fun pruneExpired(referenceMs: Long, windowMs: Long) {
+        while (snoreTimestamps.isNotEmpty() && (referenceMs - snoreTimestamps.first()) > windowMs) {
             snoreTimestamps.removeFirst()
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,8 +61,8 @@ import com.example.monitor.MonitorPhase
 import com.example.monitor.MonitorUiState
 import com.example.ui.components.AcousticRadarCard
 import com.example.ui.components.AlertRulesCard
-import com.example.ui.components.DetectionLogSection
 import com.example.ui.components.SoundsCatalogDialog
+import com.example.ui.components.detectionLogItems
 
 @Composable
 fun SnoreWatchScreen(
@@ -76,6 +77,8 @@ fun SnoreWatchScreen(
     onConsecutiveSnoresChanged: (Int) -> Unit,
     onTimeWindowChanged: (Int) -> Unit,
     onMinSnoreConfidenceChanged: (Int) -> Unit,
+    onMinSoundLevelChanged: (Int) -> Unit,
+    onAlertVolumeChanged: (Int) -> Unit,
     onToggleLoggingClick: () -> Unit,
     onTogglePlayClip: (String) -> Unit,
     onClearLogClick: () -> Unit,
@@ -111,38 +114,40 @@ fun SnoreWatchScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             val isExpanded = maxWidth >= 820.dp
-            val scrollState = rememberScrollState()
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = if (isExpanded) 1080.dp else 600.dp)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                TopObservatoryHeader(uiState = uiState)
+            if (isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1080.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    TopObservatoryHeader(uiState = uiState)
 
-                AnimatedVisibility(visible = !hasAudioPermission) {
-                    PermissionBanner(
-                        permanentlyDenied = permanentlyDeniedAudio,
-                        onRequestPermission = onRequestPermissionClick,
-                        onOpenSettings = onOpenSettingsClick,
-                    )
-                }
+                    AnimatedVisibility(visible = !hasAudioPermission) {
+                        PermissionBanner(
+                            permanentlyDenied = permanentlyDeniedAudio,
+                            onRequestPermission = onRequestPermissionClick,
+                            onOpenSettings = onOpenSettingsClick,
+                        )
+                    }
 
-                AnimatedVisibility(visible = !uiState.errorMessage.isNullOrBlank()) {
-                    ErrorNoticeCard(message = uiState.errorMessage.orEmpty())
-                }
+                    AnimatedVisibility(visible = !uiState.errorMessage.isNullOrBlank()) {
+                        ErrorNoticeCard(message = uiState.errorMessage.orEmpty())
+                    }
 
-                if (isExpanded) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             AcousticRadarCard(uiState = uiState)
@@ -156,23 +161,27 @@ fun SnoreWatchScreen(
                                 onSoundsClick = { showSoundsDialog = true },
                                 onTestAlertClick = onTestAlertClick,
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
                         }
 
-                        Column(
+                        LazyColumn(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            AlertRulesCard(
-                                config = uiState.config,
-                                onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
-                                onTimeWindowChanged = onTimeWindowChanged,
-                                onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
-                            )
-                            DetectionLogSection(
+                            item(key = "alert_rules") {
+                                AlertRulesCard(
+                                    config = uiState.config,
+                                    onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
+                                    onTimeWindowChanged = onTimeWindowChanged,
+                                    onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
+                                    onMinSoundLevelChanged = onMinSoundLevelChanged,
+                                    onAlertVolumeChanged = onAlertVolumeChanged,
+                                )
+                            }
+                            detectionLogItems(
                                 detections = uiState.recentDetections,
                                 isLoggingEnabled = uiState.isLoggingEnabled,
-                                totalSnores = uiState.totalSnoresDetected,
-                                totalAlerts = uiState.totalAlertsTriggered,
                                 playingAudioPath = playingAudioPath,
                                 lastAlertAudioPath = uiState.lastAlertAudioPath,
                                 lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
@@ -182,33 +191,69 @@ fun SnoreWatchScreen(
                             )
                         }
                     }
-                } else {
-                    AcousticRadarCard(uiState = uiState)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 600.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    item(key = "top_header") {
+                        TopObservatoryHeader(uiState = uiState)
+                    }
 
-                    MonitoringActionButton(
-                        isMonitoring = uiState.isMonitoring,
-                        isWakeLockHeld = uiState.isWakeLockHeld,
-                        onStartClick = onStartMonitoringClick,
-                        onStopClick = onStopMonitoringClick,
-                    )
+                    if (!hasAudioPermission) {
+                        item(key = "permission_banner") {
+                            PermissionBanner(
+                                permanentlyDenied = permanentlyDeniedAudio,
+                                onRequestPermission = onRequestPermissionClick,
+                                onOpenSettings = onOpenSettingsClick,
+                            )
+                        }
+                    }
 
-                    QuickUtilityRow(
-                        onSoundsClick = { showSoundsDialog = true },
-                        onTestAlertClick = onTestAlertClick,
-                    )
+                    if (!uiState.errorMessage.isNullOrBlank()) {
+                        item(key = "error_banner") {
+                            ErrorNoticeCard(message = uiState.errorMessage.orEmpty())
+                        }
+                    }
 
-                    AlertRulesCard(
-                        config = uiState.config,
-                        onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
-                        onTimeWindowChanged = onTimeWindowChanged,
-                        onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
-                    )
+                    item(key = "acoustic_radar") {
+                        AcousticRadarCard(uiState = uiState)
+                    }
 
-                    DetectionLogSection(
+                    item(key = "monitoring_button") {
+                        MonitoringActionButton(
+                            isMonitoring = uiState.isMonitoring,
+                            isWakeLockHeld = uiState.isWakeLockHeld,
+                            onStartClick = onStartMonitoringClick,
+                            onStopClick = onStopMonitoringClick,
+                        )
+                    }
+
+                    item(key = "quick_utilities") {
+                        QuickUtilityRow(
+                            onSoundsClick = { showSoundsDialog = true },
+                            onTestAlertClick = onTestAlertClick,
+                        )
+                    }
+
+                    item(key = "alert_rules") {
+                        AlertRulesCard(
+                            config = uiState.config,
+                            onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
+                            onTimeWindowChanged = onTimeWindowChanged,
+                            onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
+                            onMinSoundLevelChanged = onMinSoundLevelChanged,
+                            onAlertVolumeChanged = onAlertVolumeChanged,
+                        )
+                    }
+
+                    detectionLogItems(
                         detections = uiState.recentDetections,
                         isLoggingEnabled = uiState.isLoggingEnabled,
-                        totalSnores = uiState.totalSnoresDetected,
-                        totalAlerts = uiState.totalAlertsTriggered,
                         playingAudioPath = playingAudioPath,
                         lastAlertAudioPath = uiState.lastAlertAudioPath,
                         lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
@@ -216,9 +261,11 @@ fun SnoreWatchScreen(
                         onTogglePlayClip = onTogglePlayClip,
                         onClearLog = onClearLogClick,
                     )
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    item(key = "bottom_spacer") {
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
             }
         }
     }

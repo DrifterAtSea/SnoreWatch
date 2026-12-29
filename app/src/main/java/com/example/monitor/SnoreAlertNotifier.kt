@@ -8,25 +8,19 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.media.ToneGenerator
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.AlertActivity
 import com.example.MainActivity
 import com.example.R
 
 /**
  * Handles Android notification channels, foreground service notifications,
- * and snore alerts (audible alert sound + vibration + Android status bar notification).
+ * and snore alerts (looping app-volume alert sound + looping vibration +
+ * overwriting high-priority Android status bar notification + full-screen Alert Screen).
  */
 class SnoreAlertNotifier(private val context: Context) {
 
@@ -37,8 +31,6 @@ class SnoreAlertNotifier(private val context: Context) {
         const val FOREGROUND_NOTIFICATION_ID = 1001
         const val ALERT_NOTIFICATION_ID = 2001
     }
-
-    private var activeRingtone: Ringtone? = null
 
     fun ensureChannelsCreated() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -59,11 +51,12 @@ class SnoreAlertNotifier(private val context: Context) {
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.notification_alert_channel_desc)
-            // Sound and vibration are played directly in triggerSnoreAlert() to avoid duplicates
-            // and ensure immediate audible/haptic feedback across device configurations.
+            // Looping sound and vibration are managed by SnoreAlertController so app-only volume
+            // and Stop Alert dismissal work reliably across all Android versions.
             setSound(null, null)
             enableVibration(false)
             enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         manager.createNotificationChannel(monitoringChannel)
@@ -112,74 +105,36 @@ class SnoreAlertNotifier(private val context: Context) {
             .build()
     }
 
-    fun triggerSnoreAlert(consecutiveSnores: Int, windowSeconds: Int) {
+    fun triggerSnoreAlert(
+        consecutiveSnores: Int,
+        windowSeconds: Int,
+        alertVolumePercent: Int = SnoreMonitorDefaults.DEFAULT_ALERT_VOLUME_PERCENT,
+    ) {
         ensureChannelsCreated()
-        playAlertSound()
-        vibratePhone()
+        SnoreAlertController.startLoopingAlert(context, alertVolumePercent)
         postStatusBarAlertNotification(consecutiveSnores, windowSeconds)
+        launchAlertScreen()
     }
 
-    fun stopActiveSound() {
-        try {
-            activeRingtone?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to stop active ringtone", e)
-        } finally {
-            activeRingtone = null
+    fun stopActiveAlert(notifyDismissed: Boolean = false) {
+        SnoreAlertController.stopAlert(context, notifyDismissed = notifyDismissed)
+    }
+
+    private fun buildAlertActivityIntent(): Intent {
+        return Intent(context, AlertActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_NO_USER_ACTION
         }
     }
 
-    private fun playAlertSound() {
+    private fun launchAlertScreen() {
         try {
-            activeRingtone?.stop()
-            val alertUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-
-            val ringtone = alertUri?.let { RingtoneManager.getRingtone(context, it) }
-            if (ringtone != null) {
-                ringtone.audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                ringtone.play()
-                activeRingtone = ringtone
-                return
-            }
+            context.startActivity(buildAlertActivityIntent())
         } catch (e: Exception) {
-            Log.w(TAG, "Ringtone playback failed, falling back to ToneGenerator", e)
-        }
-
-        // Reliable fallback tone if no default system ringtone is configured
-        try {
-            val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 95)
-            toneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 650)
-        } catch (e: Exception) {
-            Log.w(TAG, "Fallback ToneGenerator failed", e)
-        }
-    }
-
-    private fun vibratePhone() {
-        val pattern = longArrayOf(0L, 350L, 160L, 450L)
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val manager = context.getSystemService(VibratorManager::class.java)
-                manager?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-
-            if (vibrator?.hasVibrator() == true) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(pattern, -1)
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Vibration failed", e)
+            // When backgrounded on Android 10+, the notification's fullScreenIntent handles launch.
+            Log.w(TAG, "Direct AlertActivity launch deferred to fullScreenIntent", e)
         }
     }
 
@@ -195,13 +150,11 @@ class SnoreAlertNotifier(private val context: Context) {
             }
         }
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
+        val alertIntent = buildAlertActivityIntent()
+        val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
             ALERT_NOTIFICATION_ID,
-            launchIntent,
+            alertIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -210,19 +163,21 @@ class SnoreAlertNotifier(private val context: Context) {
         } else {
             "consecutive snore/breathing sounds"
         }
-        val body = "$consecutiveSnores $soundWord detected within ${windowSeconds}s. Pausing detection for 10s."
+        val body = "$consecutiveSnores $soundWord detected within ${windowSeconds}s. Tap Stop Alert to silence."
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS_ID)
             .setSmallIcon(R.drawable.ic_stat_snorewatch)
             .setContentTitle(context.getString(R.string.notification_alert_title))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
-            .setContentIntent(pendingIntent)
+            .setContentIntent(fullScreenPendingIntent)
+            .setFullScreenIntent(fullScreenPendingIntent, true)
             .build()
 
         try {

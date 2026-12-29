@@ -69,6 +69,25 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun updateMinSoundLevelPercent(percent: Int) {
+        val current = uiState.value.config
+        val updated = current.copy(minSoundLevelPercent = percent).clamped()
+        SnoreMonitorStateHolder.updateConfig(updated)
+        viewModelScope.launch {
+            settingsRepository.updateMinSoundLevelPercent(updated.minSoundLevelPercent)
+        }
+    }
+
+    fun updateAlertVolumePercent(percent: Int) {
+        val current = uiState.value.config
+        val updated = current.copy(alertVolumePercent = percent).clamped()
+        SnoreMonitorStateHolder.updateConfig(updated)
+        SnoreAlertController.updateLiveVolumeIfPlaying(updated.alertVolumePercent)
+        viewModelScope.launch {
+            settingsRepository.updateAlertVolumePercent(updated.alertVolumePercent)
+        }
+    }
+
     fun toggleLoggingEnabled() {
         val next = !uiState.value.isLoggingEnabled
         SnoreMonitorStateHolder.setLoggingEnabled(next)
@@ -99,6 +118,7 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
         notifier.triggerSnoreAlert(
             consecutiveSnores = cfg.consecutiveSnoresRequired,
             windowSeconds = cfg.timeWindowSeconds,
+            alertVolumePercent = cfg.alertVolumePercent,
         )
     }
 

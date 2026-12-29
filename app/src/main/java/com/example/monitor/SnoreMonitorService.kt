@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Foreground microphone service that runs YAMNet audio classification continuously and
@@ -38,7 +39,6 @@ class SnoreMonitorService : Service() {
         private const val COOLDOWN_TICK_INTERVAL_MS = 250L
         private const val WAKE_LOCK_TAG = "SnoreWatch::MonitoringWakeLock"
         private const val CLIPS_DIR_NAME = "snore_clips"
-        private const val MAX_SAVED_CLIPS = 25
 
         fun startMonitoring(context: Context) {
             val intent = Intent(context, SnoreMonitorService::class.java).apply {
@@ -118,6 +118,11 @@ class SnoreMonitorService : Service() {
 
         val wakeLockHeld = acquirePartialWakeLock()
         alertEngine.reset()
+        SnoreAlertController.onAlertDismissed = {
+            val now = System.currentTimeMillis()
+            alertEngine.startCooldown(now)
+            SnoreMonitorStateHolder.onCooldownTick(SnoreMonitorDefaults.COOLDOWN_DURATION_MS)
+        }
 
         monitorJob = serviceScope.launch {
             try {
@@ -128,6 +133,13 @@ class SnoreMonitorService : Service() {
                 delay(CLASSIFICATION_INTERVAL_MS)
 
                 while (isActive) {
+                    // While the Alert Screen and looping alarm sound are active, pause YAMNet
+                    // so the app does not classify its own alarm speaker output.
+                    if (SnoreAlertController.isAlertActive.value) {
+                        delay(COOLDOWN_TICK_INTERVAL_MS)
+                        continue
+                    }
+
                     val nowMs = System.currentTimeMillis()
                     if (alertEngine.isInCooldown(nowMs)) {
                         val remainingMs = alertEngine.cooldownRemainingMs(nowMs)
@@ -149,6 +161,7 @@ class SnoreMonitorService : Service() {
                         confidence = sample.confidence,
                         isSnoring = sample.isSnoring,
                         isUnknown = sample.isUnknown,
+                        soundLevelPercent = sample.soundLevelPercent,
                         nowMs = evalNowMs,
                         config = config,
                     )
@@ -170,13 +183,13 @@ class SnoreMonitorService : Service() {
                         if (recordedSeconds > 0) {
                             savedClipPath = clipFile.absolutePath
                             savedClipDurationSeconds = recordedSeconds
-                            pruneOldClips(File(filesDir, CLIPS_DIR_NAME))
                         }
                         yamnetClassifier.clearAudioBuffer()
 
                         notifier.triggerSnoreAlert(
                             consecutiveSnores = config.consecutiveSnoresRequired,
                             windowSeconds = config.timeWindowSeconds,
+                            alertVolumePercent = config.alertVolumePercent,
                         )
                     }
 
@@ -188,12 +201,20 @@ class SnoreMonitorService : Service() {
                         isUnknown = sample.isUnknown,
                         secondary = sample.secondary,
                         audioLevel = sample.audioLevel,
+                        soundLevelPercent = sample.soundLevelPercent.roundToInt().coerceIn(
+                            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+                            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+                        ),
                         consecutiveSnoreCount = evaluation.currentStreak,
                         triggeredAlert = evaluation.shouldTriggerAlert,
                         cooldownRemainingMs = evaluation.cooldownRemainingMs,
                         timestampMs = evalNowMs,
                         audioFilePath = savedClipPath,
                         audioDurationSeconds = savedClipDurationSeconds,
+                        eventLabel = evaluation.eventLabel,
+                        eventConfidence = evaluation.eventConfidence,
+                        eventAverageSoundLevelPercent = evaluation.eventAverageSoundLevelPercent,
+                        eventTimestampMs = evaluation.eventTimestampMs,
                     )
 
                     if (evaluation.isNewSnoreEvent || evaluation.shouldTriggerAlert) {
@@ -257,27 +278,15 @@ class SnoreMonitorService : Service() {
     }
 
     private fun cleanupResources(preserveError: Boolean = false) {
+        SnoreAlertController.onAlertDismissed = null
         monitorJob?.cancel()
         monitorJob = null
         yamnetClassifier.stop()
-        notifier.stopActiveSound()
+        notifier.stopActiveAlert(notifyDismissed = false)
         releasePartialWakeLock()
         alertEngine.reset()
         if (!preserveError) {
             SnoreMonitorStateHolder.onMonitoringStopped()
-        }
-    }
-
-    private fun pruneOldClips(clipsDir: File) {
-        try {
-            val files = clipsDir.listFiles { file -> file.isFile && file.extension == "wav" }
-                ?.sortedByDescending { it.lastModified() }
-                .orEmpty()
-            if (files.size > MAX_SAVED_CLIPS) {
-                files.drop(MAX_SAVED_CLIPS).forEach { it.delete() }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to prune old snore clip files", e)
         }
     }
 

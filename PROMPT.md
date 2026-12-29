@@ -9,47 +9,61 @@ Build an Android application in Kotlin and Jetpack Compose that detects **snorin
 - **Model & Library**: Integrate **YAMNet** (`yamnet.tflite`) using the **TensorFlow Lite Audio Task Library** (`org.tensorflow:tensorflow-lite-task-audio`).
 - **Monitoring Control**: Provide a primary **"Start Monitoring"** button that starts live microphone audio classification (and toggles to **"Stop Monitoring"** while active). Handle required runtime permissions (`RECORD_AUDIO` and `POST_NOTIFICATIONS` on Android 13+) gracefully.
 - **Live Classification Display**:
-  - Whenever any sound is detected and recognized by YAMNet, display the classification name in real time (e.g., Snoring, Breathing, Speech, Singing, Crying, etc.).
+  - Whenever any sound is detected and recognized by YAMNet, display the classification name in real time (e.g., Snoring, Breathing, Speech, Singing, Crying, etc.) along with its confidence score and live sound level percentage.
   - If the detected sound cannot be classified by the model (e.g., no class exceeds YAMNet's base recognition score), display the label **`Unknown sound`**.
 
 ---
 
-## 2. Target Sounds, Threshold Sliders & Consecutive Counting Rules
+## 2. Target Sounds, Threshold Sliders & Validation Rules
 
 - **Target Sounds (`Snoring` and `Breathing`)**:
   - Monitor both **`Snoring`** and **`Breathing`** from YAMNet's sound ontology and treat them identically.
-  - Every valid `Snoring` or `Breathing` detection contributes equally toward the same combined consecutive trigger count.
+  - Every valid `Snoring` or `Breathing` event contributes equally toward the same combined consecutive trigger count.
 - **Consecutive Count Slider**:
   - Integer slider labeled **Consecutive Snores** with a **default value of `2`** and a **maximum value of `5`** (range `1` to `5`).
-  - Sets the exact total number of consecutive qualifying `Snoring` and/or `Breathing` sounds required to trigger an alert.
+  - Sets the exact total number of consecutive qualifying `Snoring` and/or `Breathing` events required to trigger an alert.
 - **Detection Window Slider**:
   - Integer slider labeled **Detection Window** with a **default value of `10` seconds** and a **maximum value of `30` seconds** (range `1` to `30` seconds).
-  - Sets the rolling time window in which the consecutive qualifying sounds must occur.
+  - Sets the rolling time window in which the consecutive qualifying events must occur.
 - **Confidence Threshold Slider**:
   - Slider ranging from **`70%` to `100%`** in **`1%` increments**, with a **default value of `80%`**.
   - Applies identically to both `Snoring` and `Breathing`.
-  - A `Snoring` or `Breathing` sound is only valid when its YAMNet confidence score meets or exceeds this threshold.
+- **Sound Level Threshold Slider**:
+  - Slider ranging from **`1%` to `100%`** in **`1%` increments**, with a **default value of `50%`**, where `1%` maps to the lowest measurable sound level and `100%` maps to the maximum sound level the microphone signal can reach.
+  - Measure the **average sound level strictly during each detected snoring or breathing period**, excluding quiet periods between snores or breaths.
+  - A `Snoring` or `Breathing` event is only valid when **both** its YAMNet confidence meets or exceeds the Confidence Threshold **and** its average sound level during that detected period meets or exceeds the Sound Level Threshold.
+- **Alert Volume Slider (App-Only)**:
+  - Slider on a scale of **`1` to `100`** in steps of **`1`**, where `1` is the quietest and `100` is the loudest.
+  - Controls **only** the loudness of the alert sound originating from this app and must **never** alter Android's global device volume streams.
 - **Exact Consecutive Counting & Reset Behavior**:
-  - The number of distinct qualifying sounds required to trigger an alert **must exactly match the slider setting** (e.g., if set to `2`, exactly 2 distinct qualifying sounds trigger the alert; if set to `3`, exactly 3 distinct qualifying sounds trigger the alert).
-  - Deduplicate overlapping YAMNet inference frames from a single continuous sound (e.g., via rising-edge detection and a minimum refractory gap) so one physical snore or breath spanning multiple inference buffers is counted exactly once and its trailing decay tail does not self-reset.
-  - Only trigger when **every** consecutive `Snoring` or `Breathing` sound in the sequence reaches or exceeds the configured confidence threshold within the rolling Detection Window.
-  - If a distinct `Snoring` or `Breathing` sound is detected **below** the confidence threshold, or if a non-target active sound interrupts the sequence, immediately **reset the consecutive counter to `0`**.
+  - The number of distinct qualifying events required to trigger an alert **must exactly match the slider setting** (e.g., if set to `2`, exactly 2 distinct qualifying events trigger the alert; if set to `3`, exactly 3 distinct qualifying events trigger the alert).
+  - Deduplicate overlapping YAMNet inference frames from a single continuous sound so one physical snore or breath spanning multiple inference buffers is evaluated and counted exactly once.
+  - Only trigger when **every** consecutive `Snoring` or `Breathing` event in the sequence meets both the confidence threshold and the average sound level threshold within the rolling Detection Window.
+  - If a distinct `Snoring` or `Breathing` event falls below either threshold, or if a non-target active sound interrupts the sequence, immediately **reset the consecutive counter to `0`**.
   - Expire previously counted events once they fall outside the rolling Detection Window.
 - **Post-Alert Cooldown**:
-  - Immediately after triggering an alert, **wait 10 seconds** before resuming detection and counting the next sequence.
+  - After the alert is dismissed, **wait 10 seconds** before resuming detection and counting the next sequence.
 
 ---
 
-## 3. Alerts, Status Bar Notification & Window Audio Recording
+## 3. Full-Screen Alert Screen, Looping Alerts, Status Bar Notification & Window Audio Recording
 
-Whenever the configured number of consecutive qualifying `Snoring` and/or `Breathing` sounds is detected within the Detection Window, perform all four actions:
+Whenever the configured number of consecutive qualifying `Snoring` and/or `Breathing` events is detected within the Detection Window, perform all of the following actions:
 
-1. **Save the Detection Window Audio**: Maintain a rolling microphone audio buffer during monitoring and export the audio sampled over the duration set by the **Detection Window** slider to a local WAV audio file (captured prior to playing the alert sound).
-2. **Play an audible alert sound**.
-3. **Vibrate the phone**.
-4. **Generate a notification for the Android status bar**.
-
-- **Single Overwriting Status Bar Notification**: Every new alert notification sent to the Android status bar must **delete or overwrite any previous alert notification** (by cancelling and/or reusing a single constant alert notification ID) so notifications never accumulate in the status bar.
+1. **Save the Detection Window Audio**: Maintain a rolling microphone audio buffer during monitoring and export the audio sampled over the duration set by the **Detection Window** slider to a local WAV audio file (captured before starting the alert sound).
+2. **Play Alert Sound in a Continuous Loop**: Play the alert sound continuously in a loop at the app-only volume set by the **Alert Volume** slider without affecting global device sound levels.
+3. **Vibrate in a Continuous Loop**: Vibrate the phone continuously in a loop until dismissed.
+4. **Send a Single Status Bar Notification**: Generate a single high-priority Android status bar notification per alert (sent **once**, never resent during the sound/vibration loop) that overwrites/deletes any previous alert notification using a single constant notification ID so notifications never accumulate.
+5. **Display the Full-Screen Alert Screen**:
+   - Display a dedicated full-screen **Alert Screen** showing the text **"Snore Detected"** and beneath it a large **"Stop Alert"** button.
+   - When the Alert Screen is initially displayed, **turn the device's screen on** (even if the device is in sleep mode or locked) and **keep the screen on** until the Alert Screen is dismissed.
+   - Pause audio classification while the Alert Screen and looping alarm sound are active.
+   - Keep the alert sound and vibration looping until the **"Stop Alert"** button is pressed.
+   - When **"Stop Alert"** is pressed:
+     - Immediately stop the looping alert sound and looping vibration.
+     - Delete/cancel the alert notification from Android's status bar.
+     - Dismiss the Alert Screen and release keep-screen-on / wake flags so the display turns back off when returning from sleep.
+     - Begin the 10-second cooldown before resuming snore/breathing detection.
 
 ---
 
@@ -61,18 +75,22 @@ Whenever the configured number of consecutive qualifying `Snoring` and/or `Breat
 
 ---
 
-## 5. Persistent Detection Log, Audio Playback & Clear Controls
+## 5. Unlimited Persistent Detection Log, Audio Playback & Clear Controls
 
-- **Filtered Detection Log**:
-  - List **only qualifying `Snoring` and `Breathing` events**, appending an entry only when a distinct qualifying event is detected (do not log other ambient sounds or update the log every second).
+- **Filtered Detection Log with Average Sound Level**:
+  - List **only qualifying `Snoring` and `Breathing` events**, appending an entry only when a distinct qualifying event is detected (do not log ambient sounds or update every second).
+  - Include each event's timestamp, YAMNet confidence, and **measured average sound level** during the detected snore/breathing period.
+- **Unlimited Retention & Exact Counters**:
+  - Retain **all** logged items (and their recorded WAV clips) indefinitely until manually deleted, and display **every** retained item in the log list without truncating older entries.
+  - Ensure the **Snores** and **Alerts** counters displayed in the log pane always match the exact number of items and alerts in the list.
 - **Enable/Disable Logging Toggle**:
   - Provide a button to enable or disable logging (**enabled by default**).
   - When disabled, new detections are not appended to the log while live classification, alerts, and audio clip capture continue operating normally.
 - **Inline Recorded Audio Playback**:
-  - In the log panel, directly above the last sound entry that triggered an alert notification, display a **Play** button to play back the saved Detection Window audio file.
+  - In the log panel, directly above each triggering sound entry, display a **Play** button to play back the saved Detection Window audio file.
   - While the audio is playing, the button switches to **Stop** (allowing manual stop). When playback completes naturally, the button must automatically revert back to **Play**.
 - **Durable Local Persistence**:
-  - Persist log entries, session counters, and saved audio clip references to local storage so that log history and playable clips are automatically reloaded into the log panel after the app is force-stopped and restarted.
+  - Persist all log entries (including measured average sound levels), counters, and saved audio clip references to local storage so that log history and playable clips are automatically reloaded into the log panel after the app is force-stopped and restarted.
 - **Complete Clear Action**:
   - Provide a **Clear** button on the log panel that stops any active clip playback, clears the displayed log and counters, and permanently deletes all stored log data and recorded audio files from disk.
 

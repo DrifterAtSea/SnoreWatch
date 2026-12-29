@@ -10,7 +10,6 @@ import kotlin.math.ceil
  * Process-scoped state holder synchronized between SnoreMonitorService and the Compose UI.
  */
 object SnoreMonitorStateHolder {
-    private const val MAX_LOG_ENTRIES = 100
     private const val WAVEFORM_BAR_COUNT = 28
 
     private val _state = MutableStateFlow(MonitorUiState())
@@ -32,13 +31,14 @@ object SnoreMonitorStateHolder {
             if (current.recentDetections.isNotEmpty() || current.totalSnoresDetected > 0) {
                 current
             } else {
+                val restoredDetections = persisted.detections
                 current.copy(
-                    totalSnoresDetected = persisted.totalSnoresDetected,
-                    totalAlertsTriggered = persisted.totalAlertsTriggered,
+                    totalSnoresDetected = restoredDetections.size,
+                    totalAlertsTriggered = restoredDetections.count { it.triggeredAlert },
                     lastAlertTimestampMs = persisted.lastAlertTimestampMs,
                     lastAlertAudioPath = persisted.lastAlertAudioPath,
                     lastAlertAudioDurationSeconds = persisted.lastAlertAudioDurationSeconds,
-                    recentDetections = persisted.detections.take(MAX_LOG_ENTRIES),
+                    recentDetections = restoredDetections,
                 )
             }
         }
@@ -88,6 +88,7 @@ object SnoreMonitorStateHolder {
                 consecutiveSnoreCount = 0,
                 cooldownRemainingSeconds = 0,
                 cooldownProgress = 0f,
+                currentSoundLevelPercent = 0,
                 audioLevel = 0f,
                 waveformHistory = List(WAVEFORM_BAR_COUNT) { 0.08f },
             )
@@ -102,6 +103,7 @@ object SnoreMonitorStateHolder {
                 isWakeLockHeld = false,
                 cooldownRemainingSeconds = 0,
                 cooldownProgress = 0f,
+                currentSoundLevelPercent = 0,
                 audioLevel = 0f,
                 errorMessage = message,
             )
@@ -116,30 +118,36 @@ object SnoreMonitorStateHolder {
         isUnknown: Boolean,
         secondary: List<Pair<String, Float>>,
         audioLevel: Float,
+        soundLevelPercent: Int = 0,
         consecutiveSnoreCount: Int,
         triggeredAlert: Boolean,
         cooldownRemainingMs: Long,
         timestampMs: Long,
         audioFilePath: String? = null,
         audioDurationSeconds: Int = 0,
+        eventLabel: String = label,
+        eventConfidence: Float = confidence,
+        eventAverageSoundLevelPercent: Int? = null,
+        eventTimestampMs: Long = timestampMs,
     ) {
         _state.update { current ->
             val updatedWave = (current.waveformHistory.drop(1) + audioLevel.coerceIn(0.06f, 1f))
 
-            // Only log snoring sounds when a new valid snore event is detected and logging is enabled.
+            // Retain ALL logged snoring/breathing events until manually cleared.
             val updatedLog = if (isNewSnoreEvent && current.isLoggingEnabled) {
                 val entry = DetectedSound(
                     id = nextEventId++,
-                    label = label,
-                    confidence = confidence,
+                    label = eventLabel.ifBlank { label },
+                    confidence = if (eventConfidence > 0f) eventConfidence else confidence,
                     isSnoring = true,
                     isUnknown = false,
-                    timestampMs = timestampMs,
+                    timestampMs = if (eventTimestampMs > 0L) eventTimestampMs else timestampMs,
                     triggeredAlert = triggeredAlert,
                     audioFilePath = if (triggeredAlert) audioFilePath else null,
                     audioDurationSeconds = if (triggeredAlert) audioDurationSeconds else 0,
+                    averageSoundLevelPercent = eventAverageSoundLevelPercent,
                 )
-                (listOf(entry) + current.recentDetections).take(MAX_LOG_ENTRIES)
+                listOf(entry) + current.recentDetections
             } else {
                 current.recentDetections
             }
@@ -161,6 +169,7 @@ object SnoreMonitorStateHolder {
                 phase = if (inCooldown) MonitorPhase.COOLDOWN else MonitorPhase.LISTENING,
                 currentClassification = label,
                 currentConfidence = confidence,
+                currentSoundLevelPercent = soundLevelPercent.coerceIn(0, 100),
                 currentIsSnoring = isSnoring,
                 currentIsUnknown = isUnknown,
                 secondaryDetections = secondary,
@@ -169,8 +178,8 @@ object SnoreMonitorStateHolder {
                 cooldownProgress = cooldownProgress,
                 audioLevel = audioLevel,
                 waveformHistory = updatedWave,
-                totalSnoresDetected = current.totalSnoresDetected + if (isNewSnoreEvent) 1 else 0,
-                totalAlertsTriggered = current.totalAlertsTriggered + if (triggeredAlert) 1 else 0,
+                totalSnoresDetected = updatedLog.size,
+                totalAlertsTriggered = updatedLog.count { it.triggeredAlert },
                 lastAlertTimestampMs = if (triggeredAlert) timestampMs else current.lastAlertTimestampMs,
                 lastAlertAudioPath = if (triggeredAlert && audioFilePath != null) {
                     audioFilePath

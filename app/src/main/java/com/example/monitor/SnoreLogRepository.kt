@@ -54,6 +54,16 @@ class SnoreLogRepository(private val filesDir: File) {
                     val item = detectionsArray.optJSONObject(i) ?: continue
                     val rawPath = item.optString("audioFilePath", "").takeIf { it.isNotBlank() }
                     val validPath = rawPath?.takeIf { File(it).exists() }
+                    val avgSoundLevel = if (item.has("averageSoundLevelPercent") &&
+                        !item.isNull("averageSoundLevelPercent")
+                    ) {
+                        item.optInt("averageSoundLevelPercent").coerceIn(
+                            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+                            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+                        )
+                    } else {
+                        null
+                    }
                     add(
                         DetectedSound(
                             id = item.optLong("id", (i + 1).toLong()),
@@ -69,6 +79,7 @@ class SnoreLogRepository(private val filesDir: File) {
                             } else {
                                 0
                             },
+                            averageSoundLevelPercent = avgSoundLevel,
                         ),
                     )
                 }
@@ -119,6 +130,9 @@ class SnoreLogRepository(private val filesDir: File) {
                     if (!sound.audioFilePath.isNullOrBlank()) {
                         put("audioFilePath", sound.audioFilePath)
                         put("audioDurationSeconds", sound.audioDurationSeconds)
+                    }
+                    if (sound.averageSoundLevelPercent != null) {
+                        put("averageSoundLevelPercent", sound.averageSoundLevelPercent)
                     }
                 }
                 detectionsArray.put(obj)
