@@ -32,9 +32,14 @@ Build an Android application in Kotlin and Jetpack Compose that detects **snorin
   - Slider ranging from **`1%` to `100%`** in **`1%` increments**, with a **default value of `50%`**, where `1%` maps to the lowest measurable sound level and `100%` maps to the maximum sound level the microphone signal can reach.
   - Measure the **average sound level strictly during each detected snoring or breathing period**, excluding quiet periods between snores or breaths.
   - A `Snoring` or `Breathing` event is only valid when **both** its YAMNet confidence meets or exceeds the Confidence Threshold **and** its average sound level during that detected period meets or exceeds the Sound Level Threshold.
-- **Alert Volume Slider (App-Only)**:
-  - Slider on a scale of **`1` to `100`** in steps of **`1`**, where `1` is the quietest and `100` is the loudest.
-  - Controls **only** the loudness of the alert sound originating from this app and must **never** alter Android's global device volume streams.
+- **Alert Notifications Toggle Switch**:
+  - Provide a toggle switch (**enabled by default**) to enable or disable alert notifications.
+  - When **enabled**, the looping alert sound, looping vibration, status bar notification, and full-screen Alert Screen are generated as usual when the trigger count is reached.
+  - When **disabled**, no alert sound, vibration, full-screen Alert Screen, or status bar notification is generated; however, `Snoring` and `Breathing` detection, consecutive counting, Detection Window audio recording, cooldown, and logging continue working as usual so snores can be logged silently without disturbing the person while sleeping.
+- **Alert Volume Slider (Independent App Volume)**:
+  - Slider on a scale of **`1` to `100`** in steps of **`1`** (default **`80`**), where `1` is the quietest and `100` is the loudest.
+  - Operates **independently of Android's global Alarm volume setting** so that setting the app's Alert Volume to `100` plays at the true maximum loudness the device can produce even if Android's global Alarm slider is set lower.
+  - Does not leave global device volume settings altered: while an alert is actively playing, the app temporarily and silently maximizes alarm stream headroom, scales playback solely through the app's 1–100 gain control, and immediately restores the user's exact original global Alarm volume when the alert stops.
 - **Exact Consecutive Counting & Reset Behavior**:
   - The number of distinct qualifying events required to trigger an alert **must exactly match the slider setting** (e.g., if set to `2`, exactly 2 distinct qualifying events trigger the alert; if set to `3`, exactly 3 distinct qualifying events trigger the alert).
   - Deduplicate overlapping YAMNet inference frames from a single continuous sound so one physical snore or breath spanning multiple inference buffers is evaluated and counted exactly once.
@@ -42,16 +47,19 @@ Build an Android application in Kotlin and Jetpack Compose that detects **snorin
   - If a distinct `Snoring` or `Breathing` event falls below either threshold, or if a non-target active sound interrupts the sequence, immediately **reset the consecutive counter to `0`**.
   - Expire previously counted events once they fall outside the rolling Detection Window.
 - **Post-Alert Cooldown**:
-  - After the alert is dismissed, **wait 10 seconds** before resuming detection and counting the next sequence.
+  - After the alert is dismissed (or after the trigger count is reached in silent mode), **wait 10 seconds** before resuming detection and counting the next sequence.
 
 ---
 
 ## 3. Full-Screen Alert Screen, Looping Alerts, Status Bar Notification & Window Audio Recording
 
-Whenever the configured number of consecutive qualifying `Snoring` and/or `Breathing` events is detected within the Detection Window, perform all of the following actions:
+Whenever the configured number of consecutive qualifying `Snoring` and/or `Breathing` events is detected within the Detection Window:
 
-1. **Save the Detection Window Audio**: Maintain a rolling microphone audio buffer during monitoring and export the audio sampled over the duration set by the **Detection Window** slider to a local WAV audio file (captured before starting the alert sound).
-2. **Play Alert Sound in a Continuous Loop**: Play the alert sound continuously in a loop at the app-only volume set by the **Alert Volume** slider without affecting global device sound levels.
+1. **Save the Detection Window Audio (Always)**: Maintain a rolling microphone audio buffer during monitoring and export the audio sampled over the duration set by the **Detection Window** slider to a local WAV audio file (captured before starting any alert sound).
+
+When the **Alert Notifications** toggle switch is **enabled**, also perform all of the following alert actions (skipping all of them when the toggle is disabled):
+
+2. **Play Alert Sound in a Continuous Loop**: Play the alert sound continuously in a loop at the independent full-range loudness set by the **Alert Volume** slider (`1`–`100`), temporarily maximizing alarm stream headroom during playback and restoring the device's original global Alarm volume immediately on stop.
 3. **Vibrate in a Continuous Loop**: Vibrate the phone continuously in a loop until dismissed.
 4. **Send a Single Status Bar Notification**: Generate a single high-priority Android status bar notification per alert (sent **once**, never resent during the sound/vibration loop) that overwrites/deletes any previous alert notification using a single constant notification ID so notifications never accumulate.
 5. **Display the Full-Screen Alert Screen**:
@@ -60,7 +68,7 @@ Whenever the configured number of consecutive qualifying `Snoring` and/or `Breat
    - Pause audio classification while the Alert Screen and looping alarm sound are active.
    - Keep the alert sound and vibration looping until the **"Stop Alert"** button is pressed.
    - When **"Stop Alert"** is pressed:
-     - Immediately stop the looping alert sound and looping vibration.
+     - Immediately stop the looping alert sound and looping vibration, and restore the device's original global Alarm volume.
      - Delete/cancel the alert notification from Android's status bar.
      - Dismiss the Alert Screen and release keep-screen-on / wake flags so the display turns back off when returning from sleep.
      - Begin the 10-second cooldown before resuming snore/breathing detection.
@@ -75,22 +83,25 @@ Whenever the configured number of consecutive qualifying `Snoring` and/or `Breat
 
 ---
 
-## 5. Unlimited Persistent Detection Log, Audio Playback & Clear Controls
+## 5. Unlimited Persistent Detection Log, Date/Time Display, Audio Playback, CSV Export & Clear Controls
 
-- **Filtered Detection Log with Average Sound Level**:
+- **Filtered Detection Log with Date, Time & Average Sound Level**:
   - List **only qualifying `Snoring` and `Breathing` events**, appending an entry only when a distinct qualifying event is detected (do not log ambient sounds or update every second).
-  - Include each event's timestamp, YAMNet confidence, and **measured average sound level** during the detected snore/breathing period.
+  - Store **both the date and time** when each snore or breathing event occurred. Display the short ISO date (e.g., `2026-12-30`) **directly to the left of the time** (e.g., `2026-12-30 03:15:22`) on every log row, along with YAMNet confidence and the **measured average sound level** during that detected snore/breathing period.
 - **Unlimited Retention & Exact Counters**:
   - Retain **all** logged items (and their recorded WAV clips) indefinitely until manually deleted, and display **every** retained item in the log list without truncating older entries.
-  - Ensure the **Snores** and **Alerts** counters displayed in the log pane always match the exact number of items and alerts in the list.
+  - Ensure the **Snores** and **Alerts** counters displayed in the log pane always match the exact number of items and triggered alerts in the list.
 - **Enable/Disable Logging Toggle**:
   - Provide a button to enable or disable logging (**enabled by default**).
   - When disabled, new detections are not appended to the log while live classification, alerts, and audio clip capture continue operating normally.
 - **Inline Recorded Audio Playback**:
-  - In the log panel, directly above each triggering sound entry, display a **Play** button to play back the saved Detection Window audio file.
+  - In the log panel, directly above each sound entry that reached the consecutive trigger count, display a **Play** button to play back the saved Detection Window audio file.
   - While the audio is playing, the button switches to **Stop** (allowing manual stop). When playback completes naturally, the button must automatically revert back to **Play**.
 - **Durable Local Persistence**:
-  - Persist all log entries (including measured average sound levels), counters, and saved audio clip references to local storage so that log history and playable clips are automatically reloaded into the log panel after the app is force-stopped and restarted.
+  - Persist all log entries (including date, time, and measured average sound levels), counters, and saved audio clip references to local storage so that log history and playable clips are automatically reloaded into the log panel after the app is force-stopped and restarted.
+- **Export Log to CSV (`snoring-log.csv`)**:
+  - Provide an **Export CSV** button on the log panel that exports all retained log data in standard CSV format with a header row to a file named **`snoring-log.csv`** in Android's **`Download`** folder (using zero-permission `MediaStore.Downloads` on Android 10+), **overwriting** the file if it already exists.
+  - Combine the date and time into a single **`date_time`** column (`yyyy-MM-dd HH:mm:ss`) and include the measured **`average_sound_level_percent`** column for every snore/breathing event alongside **`sound`**, **`confidence_percent`**, **`alert_triggered`**, and **`audio_clip`**.
 - **Complete Clear Action**:
   - Provide a **Clear** button on the log panel that stops any active clip playback, clears the displayed log and counters, and permanently deletes all stored log data and recorded audio files from disk.
 

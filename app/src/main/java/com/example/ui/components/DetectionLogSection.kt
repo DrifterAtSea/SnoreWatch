@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
@@ -36,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -48,9 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.monitor.DetectedSound
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.monitor.SnoreLogTimeFormatter
 import kotlin.math.roundToInt
 
 /**
@@ -66,6 +65,7 @@ fun LazyListScope.detectionLogItems(
     lastAlertAudioDurationSeconds: Int,
     onToggleLogging: () -> Unit,
     onTogglePlayClip: (String) -> Unit,
+    onExportLog: () -> Unit,
     onClearLog: () -> Unit,
 ) {
     val totalLoggedSnores = detections.size
@@ -84,6 +84,7 @@ fun LazyListScope.detectionLogItems(
             standaloneLastClipDurationSeconds = lastAlertAudioDurationSeconds,
             onToggleLogging = onToggleLogging,
             onTogglePlayClip = onTogglePlayClip,
+            onExportLog = onExportLog,
             onClearLog = onClearLog,
         )
     }
@@ -113,6 +114,7 @@ private fun DetectionLogHeaderCard(
     standaloneLastClipDurationSeconds: Int,
     onToggleLogging: () -> Unit,
     onTogglePlayClip: (String) -> Unit,
+    onExportLog: () -> Unit,
     onClearLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -133,40 +135,69 @@ private fun DetectionLogHeaderCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = stringResource(R.string.recent_detections_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Export CSV + Clear actions row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onExportLog,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("export_log_button"),
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = stringResource(R.string.export_log_desc),
+                        modifier = Modifier.size(18.dp),
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.recent_detections_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = stringResource(R.string.export_log_csv),
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
 
-                if (hasEntries || !standaloneLastClipPath.isNullOrBlank()) {
-                    TextButton(
-                        onClick = onClearLog,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("clear_log_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.clear_log),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
+                OutlinedButton(
+                    onClick = onClearLog,
+                    enabled = hasEntries || !standaloneLastClipPath.isNullOrBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("clear_log_button"),
+                    shape = MaterialTheme.shapes.small,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.clear_log),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
 
@@ -313,16 +344,19 @@ private fun DetectionLogEntryCard(
     playingAudioPath: String?,
     onTogglePlayClip: (String) -> Unit,
 ) {
-    val formattedTime = remember(sound.timestampMs) {
-        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sound.timestampMs))
+    val formattedDate = remember(sound.timestampMs, sound.date) {
+        sound.date.ifBlank { SnoreLogTimeFormatter.formatDate(sound.timestampMs) }
+    }
+    val formattedTime = remember(sound.timestampMs, sound.time) {
+        sound.time.ifBlank { SnoreLogTimeFormatter.formatTime(sound.timestampMs) }
     }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Place the Play button directly above the snore/breath that triggered the notification.
-        if (sound.triggeredAlert && !sound.audioFilePath.isNullOrBlank()) {
+        // Place the Play button directly above the snore/breath that reached the trigger count.
+        if (!sound.audioFilePath.isNullOrBlank()) {
             RecordedAlertAudioBar(
                 durationSeconds = sound.audioDurationSeconds,
                 isPlaying = playingAudioPath == sound.audioFilePath,
@@ -331,6 +365,7 @@ private fun DetectionLogEntryCard(
         }
         SnoreLogRow(
             sound = sound,
+            formattedDate = formattedDate,
             formattedTime = formattedTime,
         )
     }
@@ -468,6 +503,7 @@ private fun SessionStatPill(
 @Composable
 private fun SnoreLogRow(
     sound: DetectedSound,
+    formattedDate: String,
     formattedTime: String,
 ) {
     val iconColor = MaterialTheme.colorScheme.secondary
@@ -510,33 +546,55 @@ private fun SnoreLogRow(
                 }
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = sound.label,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (sound.triggeredAlert) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = sound.label,
+                            style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.secondary,
-                        ) {
-                            Text(
-                                text = "ALERT",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (sound.triggeredAlert) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondary,
+                            ) {
+                                Text(
+                                    text = "ALERT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = "$formattedDate $formattedTime",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("log_entry_datetime_${sound.id}"),
+                    )
                 }
+
                 val metricsText = buildString {
                     append("${(sound.confidence * 100f).roundToInt()}% confidence")
                     sound.averageSoundLevelPercent?.let { avgLevel ->
@@ -549,12 +607,6 @@ private fun SnoreLogRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Text(
-                text = formattedTime,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

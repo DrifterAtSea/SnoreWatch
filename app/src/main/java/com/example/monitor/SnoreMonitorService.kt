@@ -168,6 +168,8 @@ class SnoreMonitorService : Service() {
 
                     var savedClipPath: String? = null
                     var savedClipDurationSeconds = 0
+                    val alertNotificationTriggered =
+                        evaluation.shouldTriggerAlert && config.notificationsEnabled
 
                     if (evaluation.shouldTriggerAlert) {
                         // Snapshot and save the sampled audio window BEFORE playing the alert sound
@@ -186,11 +188,13 @@ class SnoreMonitorService : Service() {
                         }
                         yamnetClassifier.clearAudioBuffer()
 
-                        notifier.triggerSnoreAlert(
-                            consecutiveSnores = config.consecutiveSnoresRequired,
-                            windowSeconds = config.timeWindowSeconds,
-                            alertVolumePercent = config.alertVolumePercent,
-                        )
+                        if (alertNotificationTriggered) {
+                            notifier.triggerSnoreAlert(
+                                consecutiveSnores = config.consecutiveSnoresRequired,
+                                windowSeconds = config.timeWindowSeconds,
+                                alertVolumePercent = config.alertVolumePercent,
+                            )
+                        }
                     }
 
                     SnoreMonitorStateHolder.onClassificationResult(
@@ -206,7 +210,7 @@ class SnoreMonitorService : Service() {
                             SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
                         ),
                         consecutiveSnoreCount = evaluation.currentStreak,
-                        triggeredAlert = evaluation.shouldTriggerAlert,
+                        triggeredAlert = alertNotificationTriggered,
                         cooldownRemainingMs = evaluation.cooldownRemainingMs,
                         timestampMs = evalNowMs,
                         audioFilePath = savedClipPath,

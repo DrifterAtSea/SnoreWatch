@@ -41,10 +41,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,12 +71,14 @@ import com.example.ui.components.detectionLogItems
 fun SnoreWatchScreen(
     uiState: MonitorUiState,
     playingAudioPath: String?,
+    exportMessage: String?,
     hasAudioPermission: Boolean,
     permanentlyDeniedAudio: Boolean,
     onStartMonitoringClick: () -> Unit,
     onStopMonitoringClick: () -> Unit,
     onRequestPermissionClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    onNotificationsEnabledChanged: (Boolean) -> Unit,
     onConsecutiveSnoresChanged: (Int) -> Unit,
     onTimeWindowChanged: (Int) -> Unit,
     onMinSnoreConfidenceChanged: (Int) -> Unit,
@@ -81,11 +86,21 @@ fun SnoreWatchScreen(
     onAlertVolumeChanged: (Int) -> Unit,
     onToggleLoggingClick: () -> Unit,
     onTogglePlayClip: (String) -> Unit,
+    onExportLogClick: () -> Unit,
+    onDismissExportMessage: () -> Unit,
     onClearLogClick: () -> Unit,
     onTestAlertClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showSoundsDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(exportMessage) {
+        if (!exportMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(exportMessage)
+            onDismissExportMessage()
+        }
+    }
 
     val bgBrush = Brush.verticalGradient(
         colors = listOf(
@@ -104,6 +119,7 @@ fun SnoreWatchScreen(
             .fillMaxSize()
             .background(bgBrush),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         BoxWithConstraints(
@@ -158,6 +174,7 @@ fun SnoreWatchScreen(
                                 onStopClick = onStopMonitoringClick,
                             )
                             QuickUtilityRow(
+                                notificationsEnabled = uiState.config.notificationsEnabled,
                                 onSoundsClick = { showSoundsDialog = true },
                                 onTestAlertClick = onTestAlertClick,
                             )
@@ -172,6 +189,7 @@ fun SnoreWatchScreen(
                             item(key = "alert_rules") {
                                 AlertRulesCard(
                                     config = uiState.config,
+                                    onNotificationsEnabledChanged = onNotificationsEnabledChanged,
                                     onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
                                     onTimeWindowChanged = onTimeWindowChanged,
                                     onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
@@ -187,6 +205,7 @@ fun SnoreWatchScreen(
                                 lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
                                 onToggleLogging = onToggleLoggingClick,
                                 onTogglePlayClip = onTogglePlayClip,
+                                onExportLog = onExportLogClick,
                                 onClearLog = onClearLogClick,
                             )
                         }
@@ -235,6 +254,7 @@ fun SnoreWatchScreen(
 
                     item(key = "quick_utilities") {
                         QuickUtilityRow(
+                            notificationsEnabled = uiState.config.notificationsEnabled,
                             onSoundsClick = { showSoundsDialog = true },
                             onTestAlertClick = onTestAlertClick,
                         )
@@ -243,6 +263,7 @@ fun SnoreWatchScreen(
                     item(key = "alert_rules") {
                         AlertRulesCard(
                             config = uiState.config,
+                            onNotificationsEnabledChanged = onNotificationsEnabledChanged,
                             onConsecutiveSnoresChanged = onConsecutiveSnoresChanged,
                             onTimeWindowChanged = onTimeWindowChanged,
                             onMinSnoreConfidenceChanged = onMinSnoreConfidenceChanged,
@@ -259,6 +280,7 @@ fun SnoreWatchScreen(
                         lastAlertAudioDurationSeconds = uiState.lastAlertAudioDurationSeconds,
                         onToggleLogging = onToggleLoggingClick,
                         onTogglePlayClip = onTogglePlayClip,
+                        onExportLog = onExportLogClick,
                         onClearLog = onClearLogClick,
                     )
 
@@ -273,6 +295,7 @@ fun SnoreWatchScreen(
 
 @Composable
 private fun QuickUtilityRow(
+    notificationsEnabled: Boolean,
     onSoundsClick: () -> Unit,
     onTestAlertClick: () -> Unit,
 ) {
@@ -303,6 +326,7 @@ private fun QuickUtilityRow(
 
         OutlinedButton(
             onClick = onTestAlertClick,
+            enabled = notificationsEnabled,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 48.dp)

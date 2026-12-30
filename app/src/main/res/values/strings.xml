@@ -50,6 +50,12 @@
     <string name="notification_service_text">Listening for snoring &amp; breathing with YAMNet · Device kept awake</string>
     <string name="notification_alert_title">Snoring / Breathing Detected</string>
     <string name="cooldown_banner_prefix">Alert triggered · Next detection in</string>
+    <string name="cooldown_silent_banner_prefix">Snore count reached (silent) · Next detection in</string>
+    <string name="notifications_toggle_title">Alert Notifications</string>
+    <string name="notifications_enabled_subtitle">Sound, vibration &amp; full-screen alert enabled</string>
+    <string name="notifications_disabled_subtitle">Silent logging mode · Snores &amp; breaths still recorded</string>
+    <string name="export_log_csv">Export CSV</string>
+    <string name="export_log_desc">Export detection log to snoring-log.csv</string>
     <string name="alerts_triggered_label">Alerts</string>
     <string name="total_snores_label">Snores</string>
     <string name="test_alert_button">Test Alert</string>

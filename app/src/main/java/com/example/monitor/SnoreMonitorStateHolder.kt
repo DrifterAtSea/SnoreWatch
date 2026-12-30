@@ -135,17 +135,24 @@ object SnoreMonitorStateHolder {
 
             // Retain ALL logged snoring/breathing events until manually cleared.
             val updatedLog = if (isNewSnoreEvent && current.isLoggingEnabled) {
+                val resolvedTimestampMs = if (eventTimestampMs > 0L) eventTimestampMs else timestampMs
                 val entry = DetectedSound(
                     id = nextEventId++,
                     label = eventLabel.ifBlank { label },
                     confidence = if (eventConfidence > 0f) eventConfidence else confidence,
                     isSnoring = true,
                     isUnknown = false,
-                    timestampMs = if (eventTimestampMs > 0L) eventTimestampMs else timestampMs,
+                    timestampMs = resolvedTimestampMs,
+                    date = SnoreLogTimeFormatter.formatDate(resolvedTimestampMs),
+                    time = SnoreLogTimeFormatter.formatTime(resolvedTimestampMs),
                     triggeredAlert = triggeredAlert,
-                    audioFilePath = if (triggeredAlert) audioFilePath else null,
-                    audioDurationSeconds = if (triggeredAlert) audioDurationSeconds else 0,
-                    averageSoundLevelPercent = eventAverageSoundLevelPercent,
+                    audioFilePath = audioFilePath,
+                    audioDurationSeconds = if (audioFilePath != null) audioDurationSeconds else 0,
+                    averageSoundLevelPercent = eventAverageSoundLevelPercent
+                        ?: soundLevelPercent.takeIf { it > 0 }?.coerceIn(
+                            SnoreMonitorDefaults.MIN_SOUND_LEVEL_PERCENT,
+                            SnoreMonitorDefaults.MAX_SOUND_LEVEL_PERCENT,
+                        ),
                 )
                 listOf(entry) + current.recentDetections
             } else {
@@ -181,12 +188,12 @@ object SnoreMonitorStateHolder {
                 totalSnoresDetected = updatedLog.size,
                 totalAlertsTriggered = updatedLog.count { it.triggeredAlert },
                 lastAlertTimestampMs = if (triggeredAlert) timestampMs else current.lastAlertTimestampMs,
-                lastAlertAudioPath = if (triggeredAlert && audioFilePath != null) {
+                lastAlertAudioPath = if (audioFilePath != null) {
                     audioFilePath
                 } else {
                     current.lastAlertAudioPath
                 },
-                lastAlertAudioDurationSeconds = if (triggeredAlert && audioFilePath != null) {
+                lastAlertAudioDurationSeconds = if (audioFilePath != null) {
                     audioDurationSeconds
                 } else {
                     current.lastAlertAudioDurationSeconds

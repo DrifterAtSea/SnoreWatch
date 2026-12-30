@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
             SnoreWatchTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val playingAudioPath by viewModel.playingAudioPath.collectAsStateWithLifecycle()
+                val exportMessage by viewModel.exportMessage.collectAsStateWithLifecycle()
                 val isAlertActive by SnoreAlertController.isAlertActive.collectAsStateWithLifecycle()
 
                 LaunchedEffect(isAlertActive) {
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 SnoreWatchScreen(
                     uiState = uiState,
                     playingAudioPath = playingAudioPath,
+                    exportMessage = exportMessage,
                     hasAudioPermission = hasAudioPermission,
                     permanentlyDeniedAudio = permanentlyDeniedAudio,
                     onStartMonitoringClick = {
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
                         )
                         startActivity(intent)
                     },
+                    onNotificationsEnabledChanged = { viewModel.updateNotificationsEnabled(it) },
                     onConsecutiveSnoresChanged = { viewModel.updateConsecutiveSnores(it) },
                     onTimeWindowChanged = { viewModel.updateTimeWindowSeconds(it) },
                     onMinSnoreConfidenceChanged = { viewModel.updateMinSnoreConfidencePercent(it) },
@@ -151,6 +154,8 @@ class MainActivity : ComponentActivity() {
                     onAlertVolumeChanged = { viewModel.updateAlertVolumePercent(it) },
                     onToggleLoggingClick = { viewModel.toggleLoggingEnabled() },
                     onTogglePlayClip = { viewModel.togglePlayClip(it) },
+                    onExportLogClick = { viewModel.exportLogToCsv() },
+                    onDismissExportMessage = { viewModel.clearExportMessage() },
                     onClearLogClick = { viewModel.clearRecentDetections() },
                     onTestAlertClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

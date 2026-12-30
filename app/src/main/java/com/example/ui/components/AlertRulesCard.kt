@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,6 +44,7 @@ import kotlin.math.roundToInt
 @Composable
 fun AlertRulesCard(
     config: MonitorConfig,
+    onNotificationsEnabledChanged: (Boolean) -> Unit,
     onConsecutiveSnoresChanged: (Int) -> Unit,
     onTimeWindowChanged: (Int) -> Unit,
     onMinSnoreConfidenceChanged: (Int) -> Unit,
@@ -78,6 +82,80 @@ fun AlertRulesCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
+
+            // Toggle: Enable / Disable Alert Notifications (sound, vibration, full-screen alert, status bar notification)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = if (config.notificationsEnabled) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (config.notificationsEnabled) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = if (config.notificationsEnabled) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Rounded.NotificationsOff
+                        },
+                        contentDescription = null,
+                        tint = if (config.notificationsEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.notifications_toggle_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (config.notificationsEnabled) {
+                                    R.string.notifications_enabled_subtitle
+                                } else {
+                                    R.string.notifications_disabled_subtitle
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = config.notificationsEnabled,
+                        onCheckedChange = onNotificationsEnabledChanged,
+                        modifier = Modifier
+                            .testTag("notifications_enabled_switch")
+                            .semantics {
+                                contentDescription = "Toggle alert notifications on or off"
+                            },
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             // Slider 1: Consecutive Snores (1 to 5, default 2)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -499,8 +577,13 @@ fun AlertRulesCard(
                 } else {
                     "${config.consecutiveSnoresRequired} consecutive snore/breathing sounds"
                 }
+                val summaryText = if (config.notificationsEnabled) {
+                    "Opens full-screen alert with looping sound (app volume ${config.alertVolumePercent}/100), looping vibration, and status bar notification after $countText (≥${config.minSnoreConfidencePercent}% confidence and ≥${config.minSoundLevelPercent}% average sound level) within ${config.timeWindowSeconds}s until Stop Alert is tapped, then pauses detection for 10s."
+                } else {
+                    "Alert notifications are disabled. Counting and logging of $countText (≥${config.minSnoreConfidencePercent}% confidence and ≥${config.minSoundLevelPercent}% average sound level) within ${config.timeWindowSeconds}s continue silently without alert sound, vibration, or notifications."
+                }
                 Text(
-                    text = "Opens full-screen alert with looping sound (app volume ${config.alertVolumePercent}/100), looping vibration, and status bar notification after $countText (≥${config.minSnoreConfidencePercent}% confidence and ≥${config.minSoundLevelPercent}% average sound level) within ${config.timeWindowSeconds}s until Stop Alert is tapped, then pauses detection for 10s.",
+                    text = summaryText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp),

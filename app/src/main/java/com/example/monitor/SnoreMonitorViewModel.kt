@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class SnoreMonitorViewModel(application: Application) : AndroidViewModel(application) {
@@ -15,6 +17,9 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
 
     val uiState: StateFlow<MonitorUiState> = SnoreMonitorStateHolder.state
     val playingAudioPath: StateFlow<String?> = clipPlayer.playingAudioPath
+
+    private val _exportMessage = MutableStateFlow<String?>(null)
+    val exportMessage: StateFlow<String?> = _exportMessage.asStateFlow()
 
     init {
         notifier.ensureChannelsCreated()
@@ -88,6 +93,18 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun updateNotificationsEnabled(enabled: Boolean) {
+        val current = uiState.value.config
+        val updated = current.copy(notificationsEnabled = enabled).clamped()
+        SnoreMonitorStateHolder.updateConfig(updated)
+        if (!enabled && SnoreAlertController.isAlertActive.value) {
+            SnoreAlertController.stopAlert(getApplication(), notifyDismissed = true)
+        }
+        viewModelScope.launch {
+            settingsRepository.updateNotificationsEnabled(enabled)
+        }
+    }
+
     fun toggleLoggingEnabled() {
         val next = !uiState.value.isLoggingEnabled
         SnoreMonitorStateHolder.setLoggingEnabled(next)
@@ -98,6 +115,28 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
 
     fun togglePlayClip(filePath: String) {
         clipPlayer.togglePlay(filePath)
+    }
+
+    fun exportLogToCsv() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entries = uiState.value.recentDetections.ifEmpty {
+                logRepository.load().detections
+            }
+            val result = SnoreLogCsvExporter.exportToDownloads(
+                context = getApplication(),
+                detections = entries,
+            )
+            _exportMessage.value = if (result.success) {
+                val entryWord = if (result.entryCount == 1) "entry" else "entries"
+                "Exported ${result.entryCount} $entryWord to ${result.destinationDescription}"
+            } else {
+                result.errorMessage ?: "Unable to export ${SnoreLogCsvExporter.EXPORT_FILE_NAME}"
+            }
+        }
+    }
+
+    fun clearExportMessage() {
+        _exportMessage.value = null
     }
 
     fun clearRecentDetections() {
@@ -115,6 +154,7 @@ class SnoreMonitorViewModel(application: Application) : AndroidViewModel(applica
 
     fun testAlertFeedback() {
         val cfg = uiState.value.config
+        if (!cfg.notificationsEnabled) return
         notifier.triggerSnoreAlert(
             consecutiveSnores = cfg.consecutiveSnoresRequired,
             windowSeconds = cfg.timeWindowSeconds,

@@ -21,6 +21,7 @@ class MonitorSettingsRepository(private val context: Context) {
         val MIN_SNORE_CONFIDENCE_PERCENT = intPreferencesKey("min_snore_confidence_percent")
         val MIN_SOUND_LEVEL_PERCENT = intPreferencesKey("min_sound_level_percent")
         val ALERT_VOLUME_PERCENT = intPreferencesKey("alert_volume_percent")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val LOGGING_ENABLED = booleanPreferencesKey("logging_enabled")
     }
 
@@ -36,6 +37,8 @@ class MonitorSettingsRepository(private val context: Context) {
                 ?: SnoreMonitorDefaults.DEFAULT_SOUND_LEVEL_PERCENT,
             alertVolumePercent = prefs[Keys.ALERT_VOLUME_PERCENT]
                 ?: SnoreMonitorDefaults.DEFAULT_ALERT_VOLUME_PERCENT,
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED]
+                ?: SnoreMonitorDefaults.DEFAULT_NOTIFICATIONS_ENABLED,
         ).clamped()
     }
 
@@ -90,6 +93,12 @@ class MonitorSettingsRepository(private val context: Context) {
         )
         context.snoreSettingsDataStore.edit { prefs ->
             prefs[Keys.ALERT_VOLUME_PERCENT] = clamped
+        }
+    }
+
+    suspend fun updateNotificationsEnabled(enabled: Boolean) {
+        context.snoreSettingsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_ENABLED] = enabled
         }
     }
 

@@ -64,6 +64,11 @@ class SnoreLogRepository(private val filesDir: File) {
                     } else {
                         null
                     }
+                    val timestampMs = item.optLong("timestampMs", 0L)
+                    val storedDate = item.optString("date", "").takeIf { it.isNotBlank() }
+                        ?: SnoreLogTimeFormatter.formatDate(timestampMs)
+                    val storedTime = item.optString("time", "").takeIf { it.isNotBlank() }
+                        ?: SnoreLogTimeFormatter.formatTime(timestampMs)
                     add(
                         DetectedSound(
                             id = item.optLong("id", (i + 1).toLong()),
@@ -71,7 +76,9 @@ class SnoreLogRepository(private val filesDir: File) {
                             confidence = item.optDouble("confidence", 0.0).toFloat(),
                             isSnoring = item.optBoolean("isSnoring", true),
                             isUnknown = item.optBoolean("isUnknown", false),
-                            timestampMs = item.optLong("timestampMs", 0L),
+                            timestampMs = timestampMs,
+                            date = storedDate,
+                            time = storedTime,
                             triggeredAlert = item.optBoolean("triggeredAlert", false),
                             audioFilePath = validPath,
                             audioDurationSeconds = if (validPath != null) {
@@ -126,6 +133,8 @@ class SnoreLogRepository(private val filesDir: File) {
                     put("isSnoring", sound.isSnoring)
                     put("isUnknown", sound.isUnknown)
                     put("timestampMs", sound.timestampMs)
+                    put("date", sound.date)
+                    put("time", sound.time)
                     put("triggeredAlert", sound.triggeredAlert)
                     if (!sound.audioFilePath.isNullOrBlank()) {
                         put("audioFilePath", sound.audioFilePath)

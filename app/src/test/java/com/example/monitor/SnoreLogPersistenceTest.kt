@@ -2,6 +2,7 @@ package com.example.monitor
 
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioManager
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.R
@@ -157,5 +158,216 @@ class SnoreLogPersistenceTest {
         SnoreAlertController.stopAlert(context, notifyDismissed = false)
 
         assertNull(shadowManager.getNotification(SnoreAlertNotifier.ALERT_NOTIFICATION_ID))
+    }
+
+    @Test
+    fun `alert playback uses full device alarm headroom and restores original global alarm volume on stop`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val maxAlarmVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val halfAlarmVolume = (maxAlarmVolume / 2).coerceAtLeast(1)
+
+        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, halfAlarmVolume, 0)
+        assertEquals(halfAlarmVolume, audioManager.getStreamVolume(AudioManager.STREAM_ALARM))
+
+        // Trigger alert at 100 -> STREAM_ALARM is temporarily raised to max so 100 reaches true device maximum
+        SnoreAlertController.startLoopingAlert(context, alertVolumePercent = 100)
+        assertEquals(maxAlarmVolume, audioManager.getStreamVolume(AudioManager.STREAM_ALARM))
+
+        // Stop Alert -> STREAM_ALARM is immediately restored to user's original 50% setting
+        SnoreAlertController.stopAlert(context, notifyDismissed = false)
+        assertEquals(halfAlarmVolume, audioManager.getStreamVolume(AudioManager.STREAM_ALARM))
+    }
+
+    @Test
+    fun `snore log persists explicit yyyy-MM-dd date and time and exports overwriting snoring-log csv`() {
+        val tempDir = Files.createTempDirectory("snore_csv_test_").toFile()
+        try {
+            val repo = SnoreLogRepository(tempDir)
+            val clipFile = File(repo.clipsDir, "snore_alert_2.wav")
+            WavFileWriter.writePcm16Wav(
+                outputFile = clipFile,
+                pcmSamples = shortArrayOf(120, 240, 360),
+                sampleRate = 16_000,
+                channels = 1,
+            )
+            val entries = listOf(
+                DetectedSound(
+                    id = 2L,
+                    label = "Snoring",
+                    confidence = 0.91f,
+                    isSnoring = true,
+                    isUnknown = false,
+                    timestampMs = 1_798_600_522_000L,
+                    date = "2026-12-30",
+                    time = "03:15:22",
+                    triggeredAlert = true,
+                    audioFilePath = clipFile.absolutePath,
+                    audioDurationSeconds = 10,
+                    averageSoundLevelPercent = 72,
+                ),
+                DetectedSound(
+                    id = 1L,
+                    label = "Breathing",
+                    confidence = 0.83f,
+                    isSnoring = true,
+                    isUnknown = false,
+                    timestampMs = 1_798_600_500_000L,
+                    date = "2026-12-30",
+                    time = "03:15:00",
+                    triggeredAlert = false,
+                    averageSoundLevelPercent = 56,
+                ),
+            )
+
+            repo.save(
+                SnoreLogRepository.PersistedSnoreLog(
+                    detections = entries,
+                    totalSnoresDetected = 2,
+                    totalAlertsTriggered = 1,
+                ),
+            )
+
+            val reloaded = SnoreLogRepository(tempDir).load()
+            assertEquals("2026-12-30", reloaded.detections[0].date)
+            assertEquals("03:15:22", reloaded.detections[0].time)
+            assertEquals("2026-12-30", reloaded.detections[1].date)
+            assertEquals("03:15:00", reloaded.detections[1].time)
+
+            val targetCsv = File(tempDir, SnoreLogCsvExporter.EXPORT_FILE_NAME)
+            val firstExport = SnoreLogCsvExporter.exportToFile(targetCsv, reloaded.detections)
+            assertTrue(firstExport.success)
+            assertEquals(2, firstExport.entryCount)
+
+            val firstLines = targetCsv.readLines()
+            assertEquals(3, firstLines.size)
+            assertEquals(
+                "date_time,sound,confidence_percent,average_sound_level_percent,alert_triggered,audio_clip",
+                firstLines[0],
+            )
+            // Sorted chronologically (oldest first) with combined date_time and average sound level
+            assertEquals("2026-12-30 03:15:00,Breathing,83,56,false,", firstLines[1])
+            assertEquals("2026-12-30 03:15:22,Snoring,91,72,true,snore_alert_2.wav", firstLines[2])
+
+            // Export again with fewer rows -> must cleanly overwrite without trailing stale lines
+            val secondExport = SnoreLogCsvExporter.exportToFile(
+                targetCsv,
+                listOf(reloaded.detections[1]),
+            )
+            assertTrue(secondExport.success)
+            val overwrittenLines = targetCsv.readLines()
+            assertEquals(2, overwrittenLines.size)
+            assertEquals(SnoreLogCsvExporter.CSV_HEADER, overwrittenLines[0])
+            assertEquals("2026-12-30 03:15:00,Breathing,83,56,false,", overwrittenLines[1])
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `exportToDownloads writes and overwrites snoring-log csv without errors`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val firstBatch = listOf(
+            DetectedSound(
+                id = 1L,
+                label = "Snoring",
+                confidence = 0.88f,
+                isSnoring = true,
+                isUnknown = false,
+                timestampMs = 1_798_600_500_000L,
+                date = "2026-12-30",
+                time = "01:05:00",
+                triggeredAlert = true,
+                averageSoundLevelPercent = 65,
+            ),
+        )
+
+        val result1 = SnoreLogCsvExporter.exportToDownloads(context, firstBatch)
+        assertTrue("First export should succeed: ${result1.errorMessage}", result1.success)
+        assertEquals(1, result1.entryCount)
+
+        val secondBatch = firstBatch + DetectedSound(
+            id = 2L,
+            label = "Breathing",
+            confidence = 0.82f,
+            isSnoring = true,
+            isUnknown = false,
+            timestampMs = 1_798_600_510_000L,
+            date = "2026-12-30",
+            time = "01:05:10",
+            triggeredAlert = false,
+            averageSoundLevelPercent = 55,
+        )
+
+        val result2 = SnoreLogCsvExporter.exportToDownloads(context, secondBatch)
+        assertTrue("Overwrite export should succeed: ${result2.errorMessage}", result2.success)
+        assertEquals(2, result2.entryCount)
+    }
+
+    @Test
+    fun `disabling notifications keeps snore counting and silent logging without alerting`() {
+        SnoreMonitorStateHolder.clearRecentDetections()
+        SnoreMonitorStateHolder.setLoggingEnabled(true)
+        val silentConfig = MonitorConfig(
+            consecutiveSnoresRequired = 2,
+            timeWindowSeconds = 10,
+            minSnoreConfidencePercent = 80,
+            minSoundLevelPercent = 50,
+            notificationsEnabled = false,
+        )
+        SnoreMonitorStateHolder.updateConfig(silentConfig)
+
+        val engine = SnoreAlertEngine()
+        // Episode 1: valid snore
+        engine.evaluate("Snoring", 0.88f, true, false, 65f, 1_000L, silentConfig)
+        val eval1 = engine.evaluate("Silence", 0.90f, false, false, 10f, 1_500L, silentConfig)
+        assertTrue(eval1.isNewSnoreEvent)
+        assertFalse(eval1.shouldTriggerAlert)
+
+        // Episode 2: valid breathing within window reaches trigger count
+        engine.evaluate("Breathing", 0.86f, true, false, 62f, 3_500L, silentConfig)
+        val eval2 = engine.evaluate("Silence", 0.90f, false, false, 10f, 4_000L, silentConfig)
+        assertTrue(eval2.isNewSnoreEvent)
+        assertTrue(eval2.shouldTriggerAlert)
+
+        // Because notificationsEnabled == false, alertNotificationTriggered is false
+        val alertNotificationTriggered = eval2.shouldTriggerAlert && silentConfig.notificationsEnabled
+        assertFalse(alertNotificationTriggered)
+
+        SnoreMonitorStateHolder.onClassificationResult(
+            label = eval2.eventLabel,
+            confidence = eval2.eventConfidence,
+            isSnoring = true,
+            isNewSnoreEvent = eval2.isNewSnoreEvent,
+            isUnknown = false,
+            secondary = emptyList(),
+            audioLevel = 0.6f,
+            soundLevelPercent = 62,
+            consecutiveSnoreCount = eval2.currentStreak,
+            triggeredAlert = alertNotificationTriggered,
+            cooldownRemainingMs = eval2.cooldownRemainingMs,
+            timestampMs = 4_000L,
+            audioFilePath = "/tmp/silent_clip.wav",
+            audioDurationSeconds = 10,
+            eventLabel = eval2.eventLabel,
+            eventConfidence = eval2.eventConfidence,
+            eventAverageSoundLevelPercent = eval2.eventAverageSoundLevelPercent,
+            eventTimestampMs = eval2.eventTimestampMs,
+        )
+
+        val state = SnoreMonitorStateHolder.state.value
+        assertEquals(1, state.totalSnoresDetected)
+        assertEquals(0, state.totalAlertsTriggered)
+        assertEquals(1, state.recentDetections.size)
+        assertFalse(state.recentDetections.first().triggeredAlert)
+        assertEquals("/tmp/silent_clip.wav", state.recentDetections.first().audioFilePath)
+        assertTrue(
+            "Date should use yyyy-MM-dd format",
+            Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(state.recentDetections.first().date),
+        )
+        assertTrue(
+            "Time should use HH:mm:ss format",
+            Regex("^\\d{2}:\\d{2}:\\d{2}$").matches(state.recentDetections.first().time),
+        )
     }
 }

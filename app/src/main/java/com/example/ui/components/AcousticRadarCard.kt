@@ -436,8 +436,13 @@ fun AcousticRadarCard(
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(18.dp),
                             )
+                            val cooldownPrefix = if (uiState.config.notificationsEnabled) {
+                                stringResource(R.string.cooldown_banner_prefix)
+                            } else {
+                                stringResource(R.string.cooldown_silent_banner_prefix)
+                            }
                             Text(
-                                text = "${stringResource(R.string.cooldown_banner_prefix)} ${uiState.cooldownRemainingSeconds}s",
+                                text = "$cooldownPrefix ${uiState.cooldownRemainingSeconds}s",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )

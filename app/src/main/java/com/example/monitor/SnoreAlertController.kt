@@ -2,6 +2,7 @@ package com.example.monitor
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -21,9 +22,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.pow
 
 /**
- * Process-scoped controller managing the active looping alert sound (with strictly app-local
- * volume control that never alters global device volume streams), looping vibration,
+ * Process-scoped controller managing the active looping alert sound, looping vibration,
  * screen-wakeup wake lock, and active Alert Screen state.
+ *
+ * To make the 1..100 Alert Volume slider independent of Android's global Alarm stream level
+ * (so 100 plays at the true maximum loudness the device can produce even if the system Alarm
+ * slider is lowered), this controller snapshots the user's global STREAM_ALARM volume right
+ * before playback, temporarily raises STREAM_ALARM to its hardware maximum (silently, with
+ * no system UI), scales output purely via MediaPlayer/ToneGenerator gain, and immediately
+ * restores the user's exact original global STREAM_ALARM volume when Stop Alert is pressed.
  */
 object SnoreAlertController {
     private const val TAG = "SnoreAlertController"
@@ -48,10 +55,13 @@ object SnoreAlertController {
     private var fallbackToneRunnable: Runnable? = null
     private var activeVibrator: Vibrator? = null
     private var screenWakeLock: PowerManager.WakeLock? = null
+    private var savedAlarmStreamVolume: Int? = null
+    private var audioManagerRef: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     /**
      * Converts the 1..100 user slider scale into a smooth perceptual MediaPlayer gain in [0.01f, 1.0f]
-     * strictly for audio originating from this app (never modifying Android's global stream volumes).
+     * applied over full-range STREAM_ALARM headroom while the alert is playing.
      */
     fun volumePercentToPlayerGain(volumePercent: Int): Float {
         val clamped = volumePercent.coerceIn(
@@ -79,6 +89,7 @@ object SnoreAlertController {
             }
 
             stopAudioAndVibrationLocked()
+            prepareFullRangeAlarmStreamLocked(appContext)
             acquireScreenWakeLockLocked(appContext)
             _isAlertActive.value = true
             startLoopingSoundLocked(appContext, clampedVolume)
@@ -107,6 +118,7 @@ object SnoreAlertController {
         synchronized(lock) {
             wasActive = _isAlertActive.value
             stopAudioAndVibrationLocked(appContext)
+            restoreAlarmStreamVolumeLocked(appContext)
             releaseScreenWakeLockLocked()
             _isAlertActive.value = false
         }
@@ -253,6 +265,80 @@ object SnoreAlertController {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to acquire screen wake lock for Alert Screen", e)
         }
+    }
+
+    private fun prepareFullRangeAlarmStreamLocked(appContext: Context) {
+        try {
+            val audioManager = appContext.getSystemService(AudioManager::class.java) ?: return
+            audioManagerRef = audioManager
+
+            // Request transient alarm audio focus so background media ducks/pauses during alert
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build(),
+                    )
+                    .build()
+                audioManager.requestAudioFocus(request)
+                audioFocusRequest = request
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                )
+            }
+
+            if (!audioManager.isVolumeFixed) {
+                // Only snapshot original global alarm volume once so re-entries never lose it
+                if (savedAlarmStreamVolume == null) {
+                    savedAlarmStreamVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+                }
+                val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                if (maxVolume > 0) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0)
+                }
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Unable to override alarm stream volume under strict DND policy", e)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to prepare full-range alarm stream volume", e)
+        }
+    }
+
+    private fun restoreAlarmStreamVolumeLocked(appContext: Context?) {
+        val audioManager = audioManagerRef ?: appContext?.getSystemService(AudioManager::class.java)
+        val originalVolume = savedAlarmStreamVolume
+        savedAlarmStreamVolume = null
+
+        if (audioManager != null) {
+            if (originalVolume != null && !audioManager.isVolumeFixed) {
+                try {
+                    audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0)
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Unable to restore alarm stream volume under DND policy", e)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to restore alarm stream volume", e)
+                }
+            }
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.abandonAudioFocus(null)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to abandon alarm audio focus", e)
+            }
+        }
+        audioFocusRequest = null
+        audioManagerRef = null
     }
 
     private fun releaseScreenWakeLockLocked() {
